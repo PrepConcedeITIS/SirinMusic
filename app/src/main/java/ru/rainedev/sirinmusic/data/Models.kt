@@ -34,12 +34,30 @@ data class Track(
     val ready: Boolean = true,
     val position: Int? = null,
     val passport: TrackPassport? = null,
+    @SerialName("plays") val plays: Int = 0,
+    @SerialName("early_skips") val earlySkips: Int = 0,
+    @SerialName("last_played_at") val lastPlayedAt: String? = null,
+    /** Разобранные сегменты исполнителя — сервер отдаёт в /api/library. */
+    @SerialName("artists") val artists: List<String> = emptyList(),
+    /** Кредит альбома (компиляции — «Разные артисты» и т.п.). */
+    @SerialName("album_artist") val albumArtist: String? = null,
 ) {
     /** В очереди сервер зовёт идентификатор track_id, в «сейчас играет» — id. */
     val key: Long get() = if (id != 0L) id else (trackId ?: 0L)
     val artworkPath: String get() = artwork ?: "/api/artwork/$key"
     val streamPath: String get() = stream ?: "/api/stream/$key"
 }
+
+/** Якорь радио: трек, артист, альбом или «забытое», вокруг которого построена станция. */
+@Serializable
+data class RadioAnchor(
+    val kind: String = "",
+    @SerialName("track_id") val trackId: Long = 0,
+    val artist: String = "",
+    val album: String = "",
+    val label: String = "",
+    val proximity: String = "",
+)
 
 @Serializable
 data class RadioStart(
@@ -50,6 +68,8 @@ data class RadioStart(
     val mode: String? = null,
     val tracks: List<Track> = emptyList(),
     val fixed: Boolean = false,
+    val anchor: RadioAnchor? = null,
+    val name: String? = null,
 )
 
 @Serializable
@@ -96,6 +116,15 @@ data class Mix(
 @Serializable
 data class MixesReply(val mixes: List<Mix> = emptyList(), val hint: String? = null)
 
+/** Список треков подборки (GET /api/mixes/{kind}/tracks) — страница подборки. */
+@Serializable
+data class MixTracks(
+    val kind: String = "",
+    val name: String = "",
+    val tracks: List<Track> = emptyList(),
+    val count: Int = 0,
+)
+
 @Serializable
 data class ArtistRow(
     val artist: String = "",
@@ -105,7 +134,7 @@ data class ArtistRow(
 )
 
 @Serializable
-data class ArtistsReply(val artists: List<ArtistRow> = emptyList(), val count: Int = 0)
+data class ArtistsReply(val artists: List<ArtistRow> = emptyList(), val count: Int = 0, val total: Int = 0)
 
 @Serializable
 data class AlbumRow(
@@ -117,7 +146,10 @@ data class AlbumRow(
 )
 
 @Serializable
-data class AlbumsReply(val albums: List<AlbumRow> = emptyList(), val count: Int = 0)
+data class AlbumsReply(val albums: List<AlbumRow> = emptyList(), val count: Int = 0, val total: Int = 0)
+
+/** Страница /api/library: сам список треков и общее число совпадений (X-Total-Count). */
+data class LibraryPage(val tracks: List<Track> = emptyList(), val total: Int = 0)
 
 @Serializable
 data class FavoriteReply(

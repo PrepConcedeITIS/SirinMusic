@@ -45,6 +45,18 @@ class PlaybackRulesTest {
         assertEquals(AdvanceAction.KEEP_CURRENT, advanceAction(
             EventReply(ignored = true, next = Track(id = 42)), false, Track(id = 42, impressionId = "old")))
     }
+    @Test fun queueRadioHandoffSeedsTheFinishedAlbumNotTheFinishedTrack() {
+        val last = Track(id = 42, album = "Album", albumArtist = "Various", artist = "Guest")
+        // Альбом есть — стартуем радио по альбому, а не по треку (иначе
+        // сервер начнёт радио с самого закончившегося трека).
+        assertEquals(RadioHandoff(null, "Various", "Album"), queueRadioHandoff(last))
+        assertEquals(RadioHandoff(null, "Guest", "Album"), queueRadioHandoff(last.copy(albumArtist = null)))
+        // Нет альбома — радио по артисту.
+        assertEquals(RadioHandoff(null, "Guest", null), queueRadioHandoff(last.copy(album = "  ")))
+        // Совсем без метаданных — единственный допустимый track_id.
+        assertEquals(RadioHandoff(42, null, null), queueRadioHandoff(Track(id = 42)))
+        assertEquals(RadioHandoff(null, null, null), queueRadioHandoff(Track()))
+    }
     @Test fun legacyDuplicateReplyDoesNotRestartAKnownImpression() {
         val current = Track(id = 42, impressionId = "same")
         assertEquals(AdvanceAction.KEEP_CURRENT, advanceAction(EventReply(next = current), false, current))

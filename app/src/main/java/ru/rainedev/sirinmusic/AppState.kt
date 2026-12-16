@@ -10,10 +10,7 @@ data class AppState(
     val serverVersion: String? = null,
     val mixes: List<Mix> = emptyList(),
     val hint: String? = null,
-    val tracks: List<Track> = emptyList(),
-    val artists: List<ArtistRow> = emptyList(),
     val artistPhotos: Map<String, String> = emptyMap(),
-    val albums: List<AlbumRow> = emptyList(),
     val favoritesState: FavoritesState = FavoritesState(),
     val profileState: ProfileState = ProfileState(),
 

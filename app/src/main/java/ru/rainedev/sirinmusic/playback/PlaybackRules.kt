@@ -5,6 +5,27 @@ import ru.rainedev.sirinmusic.data.Track
 
 enum class AdvanceAction { PLAY_NEXT, STOP, START_RADIO, KEEP_CURRENT }
 
+/**
+ * Чем засевать радио после того, как очередь закончилась (например, доиграл
+ * альбом) — аналог queueHandoffSeed на вебе. Не нужно семя track_id, если
+ * есть альбом/артист: сервер стартует радио «от трека» с самого этого трека,
+ * и только что закончивший трек заиграл бы заново.
+ */
+data class RadioHandoff(val trackId: Long?, val artist: String?, val album: String?)
+
+fun queueRadioHandoff(last: Track): RadioHandoff {
+    val album = last.album?.trim()?.takeIf { it.isNotEmpty() }
+    if (album != null) {
+        val artist = listOfNotNull(last.albumArtist, last.artist)
+            .map { it.trim() }
+            .firstOrNull { it.isNotEmpty() }
+        return RadioHandoff(trackId = null, artist = artist, album = album)
+    }
+    val artist = last.artist?.trim()?.takeIf { it.isNotEmpty() }
+    if (artist != null) return RadioHandoff(trackId = null, artist = artist, album = null)
+    return RadioHandoff(trackId = last.key.takeIf { it > 0 }, artist = null, album = null)
+}
+
 /** An ended fixed session still owns its list; selecting one of its tracks resumes that list. */
 fun fixedResumeIndex(ui: PlayerUi, trackId: Long): Int? =
     if (ui.ended && ui.fixed && ui.sessionId != null)

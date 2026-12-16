@@ -285,6 +285,7 @@
     <string name="settings_9">Индиго</string>
     <string name="settings_10">Графит</string>
     <string name="settings_11">Свой цвет</string>
+    <string name="settings_12">RaineDev</string>
     <string name="playback_controller_1">Не удалось воспроизвести: %1$s</string>
     <string name="playback_controller_2">Не получается воспроизвести несколько треков подряд. Выбери другой трек.</string>
     <string name="playback_controller_3">Сервер не вернул доступный трек</string>
@@ -582,4 +583,37 @@
     <string name="about_musik_link">musik на GitHub</string>
     <string name="privacy_policy_open_failed">Не удалось открыть браузер. Адрес: https://rainedev.ru/sirin/privacy/</string>
     <string name="browser_open_failed">Не найдено приложение для открытия ссылки.</string>
+    <string name="entity_screen_listen_all">Слушать всё</string>
+    <string name="entity_screen_radio">Радио</string>
+    <string name="entity_screen_to_playlist">В плейлист</string>
+    <string name="entity_screen_play_next">Следующим</string>
+    <string name="entity_screen_queue_end">В конец</string>
+    <string name="entity_screen_albums">Альбомы</string>
+    <string name="entity_screen_various">Разные исполнители</string>
+    <string name="entity_screen_no_album_tracks">В альбоме нет треков в библиотеке</string>
+    <string name="entity_screen_no_artist_tracks">У артиста нет треков в библиотеке</string>
+    <string name="now_playing_screen_closer">Ближе</string>
+    <string name="now_playing_screen_wider">Шире</string>
+    <string name="playback_controller_8">Сначала включите трек</string>
+    <string name="queue_menu_next">Следующим</string>
+    <string name="queue_menu_end">В конец очереди</string>
+    <string name="mix_screen_empty">В подборке пусто</string>
+    <string name="queue_toast_next">Заиграет следующим</string>
+    <string name="queue_toast_end">Добавлено в конец очереди</string>
+    <string name="sort_by_artist">по артисту</string>
+    <string name="sort_by_title">по песне</string>
+    <string name="sort_by_album">по альбому</string>
+    <string name="sort_by_plays">чаще</string>
+    <string name="sort_by_stale">давно не играло</string>
+    <string name="sort_by_never">ни разу</string>
+    <string name="sort_by_name">по имени</string>
+    <string name="sort_most_tracks">у кого больше песен</string>
+    <string name="sort_by_track_count">по числу песен</string>
+    <plurals name="album_count"><item quantity="one">%1$d альбом</item><item quantity="few">%1$d альбома</item><item quantity="many">%1$d альбомов</item><item quantity="other">%1$d альбома</item></plurals>
+    <string name="sort_random">случайные</string>
+    <string name="library_screen_count">Показано %1$d из %2$d</string>
+    <string name="track_target_album">Альбом: %1$s</string>
+    <string name="track_target_artist">Артист: %1$s</string>
+    <string name="track_target_cancel">Отмена</string>
+    <string name="queue_remove">Убрать из очереди</string>
 </resources>

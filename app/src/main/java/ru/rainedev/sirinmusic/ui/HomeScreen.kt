@@ -69,13 +69,16 @@ fun HomeScreen(
     onRecommendationAlbum: (String, String) -> Unit,
     refreshing: Boolean,
     onRefresh: () -> Unit,
+    /** «Следующим»/«В конец очереди» для трека; null — кнопки «…» скрыты. */
+    onEnqueue: ((Track, String) -> Unit)? = null,
 ) {
     PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding())) {
     LazyVerticalGrid(columns = GridCells.Adaptive(360.dp), modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Card(modifier = Modifier.fillMaxWidth().padding(16.dp),
+            // rainedev home-intro: акцентный контейнер, скругление 32.
+            Card(modifier = Modifier.fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.extraLarge,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Radio, contentDescription = null)
@@ -145,7 +148,9 @@ fun HomeScreen(
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(result.tracks.filter { it.key > 0 && it.ready }.distinctBy { it.key }.take(12), key = { it.key }) { track ->
                                 Box(Modifier.width(280.dp)) {
-                                    RowCard(artworkUrl(track.artworkPath, 96), track.title ?: "—", track.artist, onClick = { onRecommendationTrack(track.key) })
+                                    RowCard(artworkUrl(track.artworkPath, 96), track.title ?: "—", track.artist,
+                                        onClick = { onRecommendationTrack(track.key) },
+                                        trailing = onEnqueue?.let { fn -> { QueueMenuButton { position -> fn(track, position) } } })
                                 }
                             }
                         }
@@ -189,6 +194,7 @@ fun HomeScreen(
                     title = track.title ?: "—",
                     subtitle = track.artist,
                     onClick = { onTrack(track.key) },
+                    trailing = onEnqueue?.let { fn -> { QueueMenuButton { position -> fn(track, position) } } },
                 )
             }
         }
@@ -198,8 +204,9 @@ fun HomeScreen(
 
 @Composable
 private fun MixCard(mix: Mix, url: String?, onClick: () -> Unit) {
+    // rainedev mix-card: плоская surface-карточка со скруглением 24.
     Surface(onClick = onClick, modifier = Modifier.width(176.dp), shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        color = MaterialTheme.colorScheme.surface) {
         Column {
             Artwork(url, 176.dp, corner = 0.dp)
             Text(

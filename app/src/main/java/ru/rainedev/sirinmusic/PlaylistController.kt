@@ -127,8 +127,10 @@ internal class PlaylistController(
         _state.update { if (it.deletedId == id) it.copy(deletedId = null) else it }
     }
 
-    fun add(id: Long, trackId: Long): Job? = mutate {
-        repository.add(id, trackId)
+    fun add(id: Long, trackId: Long): Job? = addTracks(id, listOf(trackId))
+    fun addTracks(id: Long, trackIds: List<Long>): Job? = mutate {
+        require(trackIds.isNotEmpty())
+        repository.addTracks(id, trackIds)
         currentCoroutineContext().ensureActive()
         changed(id); refreshAfterWrite(id)
         onMessage(strings(R.string.app_view_model_23))

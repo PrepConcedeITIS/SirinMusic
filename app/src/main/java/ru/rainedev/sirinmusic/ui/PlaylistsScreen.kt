@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import ru.rainedev.sirinmusic.PlaylistDraft
 import ru.rainedev.sirinmusic.AppState
 import ru.rainedev.sirinmusic.data.Playlist
+import ru.rainedev.sirinmusic.data.Track
 import ru.rainedev.sirinmusic.data.MusikApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -53,7 +54,9 @@ fun PlaylistsScreen(state: AppState, artworkUrl: (String?, Int) -> String?, onOp
 @Composable
 fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?, onPlay: (Long, Int) -> Unit,
     onEdit: (Playlist) -> Unit, onDelete: (Long) -> Unit, onRemove: (Long, String) -> Unit,
-    onMove: (Playlist, Int, Int) -> Unit, onAdd: () -> Unit, onRetry: () -> Unit, contentPadding: PaddingValues) {
+    onMove: (Playlist, Int, Int) -> Unit, onAdd: () -> Unit, onRetry: () -> Unit, contentPadding: PaddingValues,
+    /** «Следующим»/«В конец очереди» для трека; null — пункты меню скрыты. */
+    onEnqueue: ((Track, String) -> Unit)? = null) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     val p = state.playlist
     val busy = "playlist-mutation" in state.busy
@@ -65,7 +68,10 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
         }
         if (p != null) {
             item {
-                Column(Modifier.padding(16.dp)) {
+                // rainedev: шапка плейлиста — surface-панель со скруглением 24, как .lib-artist-head.
+                Surface(Modifier.fillMaxWidth().padding(16.dp), shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text(p.name, style = MaterialTheme.typography.headlineSmall)
                     if (p.description.isNotBlank()) Text(p.description, Modifier.padding(top = 8.dp))
                     Text(trackCount(p.trackCount), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -78,6 +84,7 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
                         IconButton(onClick = { deleting = true }, enabled = !busy) { Icon(Icons.Rounded.DeleteOutline, strings(R.string.playlists_screen_13)) }
                     }
                 }
+                }
             }
             if (p.tracks.isEmpty()) item { EmptyState(strings(R.string.playlists_screen_14), strings(R.string.playlists_screen_15)) }
             itemsIndexed(p.tracks, key = { _, t -> t.itemId }) { index, item ->
@@ -85,12 +92,22 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
                 val t = item.asTrack()
                 RowCard(if (t.ready) artworkUrl(t.artworkPath, 96) else null, t.title ?: strings(R.string.playlists_screen_16),
                     listOfNotNull(t.artist, if (!t.ready) strings(R.string.playlists_screen_17) else null).joinToString(" · "),
-                    trailing = if (p.editable) ({
+                    trailing = if (p.editable || onEnqueue != null) ({
                         IconButton(onClick = { menu = true }, enabled = !busy) { Icon(Icons.Rounded.MoreVert, strings(R.string.playlists_screen_18)) }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_19)) }, enabled = index > 0, onClick = { menu = false; onMove(p, index, -1) })
-                            DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_20)) }, enabled = index < p.tracks.lastIndex, onClick = { menu = false; onMove(p, index, 1) })
-                            DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_21)) }, onClick = { menu = false; onRemove(p.id, item.itemId) })
+                            // Треки плейлиста можно поставить в очередь текущей сессии —
+                            // сервер вставит их в фиксированный список на место.
+                            if (onEnqueue != null) {
+                                DropdownMenuItem(text = { Text(strings(R.string.queue_menu_next)) }, enabled = t.ready,
+                                    onClick = { menu = false; onEnqueue(t, "next") })
+                                DropdownMenuItem(text = { Text(strings(R.string.queue_menu_end)) }, enabled = t.ready,
+                                    onClick = { menu = false; onEnqueue(t, "end") })
+                            }
+                            if (p.editable) {
+                                DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_19)) }, enabled = index > 0, onClick = { menu = false; onMove(p, index, -1) })
+                                DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_20)) }, enabled = index < p.tracks.lastIndex, onClick = { menu = false; onMove(p, index, 1) })
+                                DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_21)) }, onClick = { menu = false; onRemove(p.id, item.itemId) })
+                            }
                         }
                     }) else null,
                     // Server indexes only resolved tracks. Imported unresolved rows cannot shift playback.

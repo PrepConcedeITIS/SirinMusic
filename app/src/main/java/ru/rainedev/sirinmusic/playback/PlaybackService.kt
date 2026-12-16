@@ -5,7 +5,6 @@ import ru.rainedev.sirinmusic.strings
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
-import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.CommandButton
@@ -103,10 +102,10 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: android.content.Intent?) {
-        // Свайп задачи при паузе — закрываем сервис, чтобы не висеть в шторке зря.
+        // Свайп задачи не должен убивать музыку: сервис остаётся живым, пока есть
+        // сессия с треками — в том числе на паузе, чтобы уведомление позволяло продолжить.
         val player = session?.player
-        // Buffering still represents a request to play; do not drop its foreground service.
-        if (player == null || !player.playWhenReady || player.playbackState == Player.STATE_ENDED || player.mediaItemCount == 0) {
+        if (player == null || player.mediaItemCount == 0) {
             stopSelf()
         }
     }

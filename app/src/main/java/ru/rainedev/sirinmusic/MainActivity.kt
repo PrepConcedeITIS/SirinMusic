@@ -31,8 +31,22 @@ import androidx.navigation.navArgument
 import androidx.navigation.compose.*
 import ru.rainedev.sirinmusic.playback.PlayerUi
 import ru.rainedev.sirinmusic.data.ConnectLink
+import ru.rainedev.sirinmusic.data.Track
 import ru.rainedev.sirinmusic.ui.*
 import ru.rainedev.sirinmusic.ui.theme.SirinMusicTheme
+
+/** Сегмент маршрута: пробелы, «/», «%» и «+» в именах артистов и альбомов кодируются. */
+private fun encodeRouteSegment(value: String): String =
+    java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+/**
+ * Navigation может отдать аргумент уже декодированным; декодируем ещё раз только
+ * если в значении остался «%» (то есть оно всё ещё кодируется), иначе — как есть.
+ */
+private fun decodeRouteSegment(value: String?): String? = value?.let { raw ->
+    if (!raw.contains('%')) raw
+    else runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+}
 
 class MainActivity : ru.rainedev.sirinmusic.SirinActivity() {
     // Same instance as viewModel() in SirinContent (same owner and default key).
@@ -131,7 +145,11 @@ private fun SirinContent(app: SirinApp, onPlayerNavigationConsumed: () -> Unit) 
 private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, player: PlayerUi,
     openPlayer: Boolean, onPlayerNavigationConsumed: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    // Прогресс — отдельный поток: тикер 500 мс не пересобирает списки экранов.
+    val progress by vm.playback.progress.collectAsStateWithLifecycle()
     val nav = rememberNavController()
+    // Постраничная библиотека живёт на уровне контента: переживает переключение вкладок.
+    val pager = remember { LibraryPager(app.api) }
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route ?: "home"
     var showPassport by remember(route, player.current?.key, vm.savedUrl, vm.savedToken) { mutableStateOf(false) }
@@ -145,8 +163,31 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
         Destination("library", strings(R.string.main_activity_3), Icons.Rounded.LibraryMusic),
         Destination("playlists", strings(R.string.main_activity_4), Icons.AutoMirrored.Rounded.QueueMusic),
         Destination("profile", strings(R.string.main_activity_5), Icons.Rounded.Person))
-    val isDetail = route == "now" || route == "lyrics" || route == "favorites" || route.startsWith("playlist/") || route.startsWith("pick/")
+    // Всё, что не четыре основных экрана, — detail: свой топбар с «назад», но нижняя
+    // навигация и мини-плеер остаются — у detail-экранов нет особого интерфейса.
+    val isDetail = route !in setOf("home", "library", "playlists", "profile")
+    // Нижняя навигация и мини-плеер видны везде, кроме полного плеера ("now" сам является плеером).
+    val showBottomChrome = route != "now"
+    // На detail-экранах подсветка остаётся у главного экрана, с которого пришли.
+    var lastMainRoute by rememberSaveable { mutableStateOf("home") }
+    LaunchedEffect(route) { if (!isDetail) lastMainRoute = route }
+    val isMainSelected: (String) -> Boolean = { r -> route == r || (isDetail && lastMainRoute == r) }
     var addTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Массовое «в плейлист» со страницы артиста/альбома: id через запятую.
+    var addBatch by rememberSaveable { mutableStateOf<String?>(null) }
+    fun openArtist(name: String) {
+        if (name.isBlank()) return
+        nav.navigate("artist/${encodeRouteSegment(name)}")
+    }
+    fun openAlbum(artist: String, album: String) {
+        if (album.isBlank()) return
+        nav.navigate("album/${encodeRouteSegment(artist)}/${encodeRouteSegment(album)}")
+    }
+    /** Трек в очередь текущей сессии: «Следующим»/«В конец» (POST /api/session/queue). */
+    fun enqueueTracks(tracks: List<Track>, position: String) =
+        vm.playback.enqueueTracks(tracks, position) { error ->
+            vm.showMessage(error ?: strings(if (position == "next") R.string.queue_toast_next else R.string.queue_toast_end))
+        }
     fun mainRoute(target: String) {
         nav.navigate(target) {
             popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -165,22 +206,40 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
         route == "now" -> strings(R.string.main_activity_6)
         route == "lyrics" -> strings(R.string.main_activity_7)
         route == "favorites" -> strings(R.string.main_activity_8)
+        route.startsWith("artist/") -> decodeRouteSegment(entry?.arguments?.getString("name")).orEmpty()
+        route.startsWith("album/") -> decodeRouteSegment(entry?.arguments?.getString("album")).orEmpty()
         route.startsWith("pick/") -> strings(R.string.main_activity_9)
         route.startsWith("playlist/") -> strings(R.string.main_activity_10)
+        route.startsWith("mix/") -> strings(R.string.home_screen_8)
         else -> destinations.firstOrNull { it.route == route }?.label ?: "Sirin Music"
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
-            if (wide && !isDetail) NavigationRail {
+            if (wide && showBottomChrome) NavigationRail(
+                // rainedev: рейл сливается с фоном, активный пункт — accent на accent-15% контейнере.
+                containerColor = MaterialTheme.colorScheme.background,
+            ) {
                 destinations.forEach { destination ->
-                    NavigationRailItem(selected = route == destination.route, onClick = { mainRoute(destination.route) },
+                    NavigationRailItem(selected = isMainSelected(destination.route), onClick = { mainRoute(destination.route) },
+                        colors = NavigationRailItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                         icon = { Icon(destination.icon, null) }, label = { Text(destination.label) })
                 }
             }
             Scaffold(modifier = Modifier.weight(1f),
                 topBar = { Box {
-                    TopAppBar(title = { Text(title) }, navigationIcon = {
+                    // rainedev: топбар — тот же фон, что и страница, без возвышения и рамки.
+                    TopAppBar(colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.background,
+                    ),
+                    title = { Text(title) }, navigationIcon = {
                     if (isDetail) IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, strings(R.string.about_activity_2)) }
                 }, actions = {
                     if (route == "now") {
@@ -198,11 +257,18 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                     }
                 } },
                 bottomBar = {
-                    if (!isDetail) Column {
-                        MiniPlayer(player, vm::artworkUrl, ::openNow, vm.playback::togglePlay, { vm.playback.skip() })
-                        if (!wide) NavigationBar {
+                    if (showBottomChrome) Column {
+                        MiniPlayer(player, progress, vm::artworkUrl, ::openNow, vm.playback::togglePlay, { vm.playback.skip() })
+                        if (!wide) NavigationBar(containerColor = MaterialTheme.colorScheme.background) {
                             destinations.forEach { destination ->
-                                NavigationBarItem(selected = route == destination.route, onClick = { mainRoute(destination.route) },
+                                NavigationBarItem(selected = isMainSelected(destination.route), onClick = { mainRoute(destination.route) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    ),
                                     icon = { Icon(destination.icon, null) }, label = { Text(destination.label) })
                             }
                         }
@@ -212,26 +278,75 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                 NavHost(modifier = Modifier.widthIn(max = if (route == "profile" || route == "lyrics") 760.dp else 1200.dp).fillMaxSize(), navController = nav, startDestination = "home") {
                     composable("home") {
                         HomeScreen(state.mixes, state.favorites, player.maturity, vm::artworkUrl,
-                            { vm.playback.startRadio() }, { vm.playback.playMix(it) }, { vm.playback.playFavorite(it) }, padding,
+                            { vm.playback.startRadio() }, { nav.navigate("mix/${encodeRouteSegment(it)}") }, { vm.playback.playFavorite(it) }, padding,
                             onFavorites = { nav.navigate("favorites") }, onShare = vm::shareRadio,
                             onRefreshMixes = vm::refreshServerMixes, refreshingMixes = "mix-refresh" in state.busy, sharing = "shares" in state.busy,
                             recommendations = state.favoriteRecommendations, recommendationsLoading = state.favoriteRecommendationsLoading,
                             recommendationsError = state.favoriteRecommendationsError, onRefreshRecommendations = vm::loadFavoriteRecommendations,
-                            onRecommendationTrack = { vm.playback.playTrack(it) }, onRecommendationArtist = { vm.playback.playArtist(it) },
-                            onRecommendationAlbum = { artist, album -> vm.playback.playAlbum(artist, album) },
-                            refreshing = state.libraryLoading, onRefresh = { vm.refreshContent() })
+                            // Как на вебе: карточки артиста/альбома открывают страницы, а не запускают воспроизведение.
+                            onRecommendationTrack = { vm.playback.playTrack(it) }, onRecommendationArtist = ::openArtist,
+                            onRecommendationAlbum = { artist, album -> openAlbum(artist, album) },
+                            refreshing = state.libraryLoading, onRefresh = { vm.refreshContent() },
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
                     }
                     composable("library") {
-                        LibraryScreen(state, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playTrack(it) },
-                            { vm.playback.playArtist(it) }, { a, al -> vm.playback.playAlbum(a, al) }, vm::toggleFavorite,
+                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playTrack(it) },
+                            ::openArtist, ::openAlbum, vm::toggleFavorite,
                             vm::toggleArtistFavorite, vm::toggleAlbumFavorite, vm.playback::rate, { addTrackId = it }, padding,
-                            onFavoriteTrack = vm.playback::playFavorite, onRefresh = { vm.refreshContent() })
+                            onFavoriteTrack = vm.playback::playFavorite, onRefresh = { vm.refreshContent() },
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
                     }
                     composable("favorites") {
-                        LibraryScreen(state, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playFavorite(it) },
-                            { vm.playback.playArtist(it) }, { a, al -> vm.playback.playAlbum(a, al) }, vm::toggleFavorite,
+                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playFavorite(it) },
+                            ::openArtist, ::openAlbum, vm::toggleFavorite,
                             vm::toggleArtistFavorite, vm::toggleAlbumFavorite, vm.playback::rate, { addTrackId = it }, padding, favoritesOnly = true,
-                            onRefresh = { vm.refreshContent() })
+                            onRefresh = { vm.refreshContent() },
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                    }
+                    // Страницы артиста/альбома: ничего не играет, пока не нажата явная кнопка
+                    // или трек (тогда очередь строится из показанного списка).
+                    composable("artist/{name}", arguments = listOf(navArgument("name") { type = NavType.StringType })) { stack ->
+                        val name = decodeRouteSegment(stack.arguments?.getString("name"))
+                        LaunchedEffect(name) { if (name == null) nav.popBackStack() }
+                        if (name != null) {
+                            ArtistScreen(name, state, app.api, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl,
+                                { vm.playback.playArtist(name) }, { vm.playback.startRadio(artist = name) },
+                                { ids -> addBatch = ids.joinToString(",") },
+                                { vm.toggleArtistFavorite(name) }, ::openAlbum,
+                                { list, index -> vm.playback.playList(list, index, name) },
+                                vm::toggleFavorite, vm.playback::rate, { addTrackId = it }, padding,
+                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                        }
+                    }
+                    composable("album/{artist}/{album}", arguments = listOf(
+                        navArgument("artist") { type = NavType.StringType },
+                        navArgument("album") { type = NavType.StringType })) { stack ->
+                        val artist = decodeRouteSegment(stack.arguments?.getString("artist")).orEmpty()
+                        val album = decodeRouteSegment(stack.arguments?.getString("album"))
+                        LaunchedEffect(album) { if (album == null) nav.popBackStack() }
+                        if (album != null) {
+                            AlbumScreen(artist, album, state, app.api, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl,
+                                { vm.playback.playAlbum(artist, album) }, { vm.playback.startRadio(artist = artist, album = album) },
+                                { ids -> addBatch = ids.joinToString(",") },
+                                { position -> vm.playback.enqueueAlbum(artist, album, position) { error ->
+                                    vm.showMessage(error ?: strings(if (position == "next") R.string.queue_toast_next else R.string.queue_toast_end))
+                                } },
+                                { vm.toggleAlbumFavorite(artist, album) }, ::openArtist,
+                                { list, index -> vm.playback.playList(list, index, "$artist — $album") },
+                                vm::toggleFavorite, vm.playback::rate, { addTrackId = it }, padding,
+                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                        }
+                    }
+                    // Подборка открывается как страница (как альбом), а не запускается сразу.
+                    composable("mix/{kind}", arguments = listOf(navArgument("kind") { type = NavType.StringType })) { stack ->
+                        val kind = decodeRouteSegment(stack.arguments?.getString("kind")).orEmpty()
+                        if (kind.isNotEmpty()) {
+                            MixScreen(kind, state, app.api, player.ratings, player.ratingPending,
+                                player.sessionId != null, vm::artworkUrl,
+                                { list, index -> vm.playback.playMix(kind, list.getOrNull(index)?.key?.takeIf { it > 0 }) },
+                                vm::toggleFavorite, vm.playback::rate, { addTrackId = it },
+                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) }, padding)
+                        }
                     }
                     composable("playlists") {
                         PlaylistsScreen(state, vm::artworkUrl, { nav.navigate("playlist/$it") }, { vm.openPlaylistEditor() }, vm::loadPlaylists, padding)
@@ -241,7 +356,8 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         LaunchedEffect(id) { vm.openPlaylist(id) }
                         DisposableEffect(id) { onDispose { vm.closePlaylist() } }
                         PlaylistDetailScreen(state, vm::artworkUrl, vm.playback::playPlaylist, vm::openPlaylistEditor, vm::deletePlaylist,
-                            vm::removeFromPlaylist, vm::movePlaylistItem, { nav.navigate("pick/$id") }, { vm.openPlaylist(id) }, padding)
+                            vm::removeFromPlaylist, vm::movePlaylistItem, { nav.navigate("pick/$id") }, { vm.openPlaylist(id) }, padding,
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
                         LaunchedEffect(state.playlistState.deletedId) {
                             if (state.playlistState.deletedId == id) {
                                 vm.consumePlaylistDeletion(id)
@@ -251,22 +367,26 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                     }
                     composable("pick/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { stack ->
                         val id = stack.arguments!!.getLong("id")
-                        LibraryScreen(state, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.addToPlaylist(id, it) },
+                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.addToPlaylist(id, it) },
                             { }, { _, _ -> }, vm::toggleFavorite, vm::toggleArtistFavorite, vm::toggleAlbumFavorite,
                             vm.playback::rate, { vm.addToPlaylist(id, it) }, padding, selectionMode = true,
                             onRefresh = { vm.refreshContent() })
                     }
                     composable("now") {
-                        NowPlayingScreen(player, vm::artworkUrl, vm.playback::togglePlay, { vm.playback.skip() },
+                        NowPlayingScreen(player, progress, vm::artworkUrl, vm.playback::togglePlay, { vm.playback.skip() },
                             vm.playback::dislike, { player.current?.let { vm.toggleFavorite(it.key) } }, vm.playback::seekTo,
                             { id, index -> if (player.fixed) vm.playback.jumpToIndex(index) else vm.playback.jumpTo(id) }, padding, onLike = vm.playback::like,
                             onLyrics = { nav.navigate("lyrics") }, onAddToPlaylist = { addTrackId = player.current?.key },
                             onRadioFromTrack = { player.current?.let { vm.playback.startRadio(it.key) } },
                             onToggleRepeat = vm.playback::toggleRepeat,
                             favoriteBusy = player.current?.let { "favorite:${it.key}" in state.busy } == true,
-                            onPrevious = { vm.playback.previous() })
+                            onPrevious = { vm.playback.previous() },
+                            onTuneRadio = vm.playback::tuneRadio,
+                            onOpenArtist = ::openArtist,
+                            onOpenAlbum = { player.current?.let { t -> openAlbum(albumOwnerOf(t), t.album?.trim().orEmpty()) } },
+                            onRemoveQueue = { index -> vm.playback.removeFromQueue(index) { error -> error?.let { vm.showMessage(it) } } })
                     }
-                    composable("lyrics") { LyricsScreen(app.api, player, vm.playback::seekTo, padding,
+                    composable("lyrics") { LyricsScreen(app.api, player, progress, vm.playback::seekTo, padding,
                         connectionKey = vm.savedUrl + "|" + vm.savedToken) }
                     composable("profile") {
                         LaunchedEffect(Unit) { vm.loadProfile() }
@@ -302,4 +422,12 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
     if (addTrackId != null) AddToPlaylistSheet(state.playlists, "playlist-mutation" in state.busy,
         onSelect = { id -> addTrackId?.let { vm.addToPlaylist(id, it) }; addTrackId = null },
         onCreate = { addTrackId = null; mainRoute("playlists") }, onDismiss = { addTrackId = null })
+    addBatch?.let { batch ->
+        AddToPlaylistSheet(state.playlists, "playlist-mutation" in state.busy,
+            onSelect = { id ->
+                vm.addTracksToPlaylist(id, batch.split(",").mapNotNull { it.toLongOrNull()?.takeIf { v -> v > 0 } })
+                addBatch = null
+            },
+            onCreate = { addBatch = null; mainRoute("playlists") }, onDismiss = { addBatch = null })
+    }
 }

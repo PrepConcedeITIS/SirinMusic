@@ -157,6 +157,8 @@ Point the SDK path in `ANDROID_HOME` or in a local, Git-excluded `local.properti
 
 The APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
 
+Debug builds share a committed `debug.keystore` (passwords `android`), so they install over each other without uninstalling. If the phone already has a build signed with a different key (a CI/Store release or a debug build from another machine predating this key), uninstall it once — later updates then install in place.
+
 ```sh
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```

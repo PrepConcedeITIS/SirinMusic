@@ -39,7 +39,6 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
     private val profile = ProfileController(viewModelScope, MusikProfileRepository(api), {
         playback.ui.value.let { player -> player.sessionId?.let { ContextSession(it, player.contextIds) } }
     }, playback::setContexts, ::showMessage)
-    private val catalog = CatalogRepository(api)
     private var catalogTrackCount: Int? = null
     private val contentRefresh = ContentRefresh(
         scope = viewModelScope,
@@ -47,11 +46,12 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
         onLoading = { loading -> _state.update { it.copy(libraryLoading = loading) } },
         onError = { e -> _state.update { it.copy(message = e.message ?: strings(R.string.account_activity_2)) } },
         fetch = {
-            val snapshot = catalog.fetch()
+            // Каталог больше не грузится целиком: библиотека — постраничная
+            // (LibraryPager), страницы артиста/альбома — серверные запросы.
+            val health = api.health()
             currentCoroutineContext().ensureActive()
-            catalogTrackCount = snapshot.health.tracks
-            _state.update { it.copy(tracks = snapshot.tracks, artists = snapshot.artists, albums = snapshot.albums,
-                serverTracks = snapshot.health.tracks, serverVersion = snapshot.health.version) }
+            catalogTrackCount = health.tracks
+            _state.update { it.copy(serverTracks = health.tracks, serverVersion = health.version) }
             loadArtistPhotos(); loadMixes(); loadFavorites(); loadPlaylists()
         },
     )
@@ -216,17 +216,15 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
         }
     }
     fun toggleFavorite(id: Long) {
-        val track = _state.value.tracks.firstOrNull { it.key == id }
-            ?: _state.value.favorites.firstOrNull { it.key == id }
+        val track = _state.value.favorites.firstOrNull { it.key == id }
             ?: playback.ui.value.current?.takeIf { it.key == id } ?: Track(id = id)
         favorites.toggleTrack(track)
     }
     fun toggleArtistFavorite(artist: String) {
-        favorites.toggleArtist(_state.value.artists.firstOrNull { it.artist == artist } ?: ArtistRow(artist = artist))
+        favorites.toggleArtist(ArtistRow(artist = artist))
     }
     fun toggleAlbumFavorite(artist: String, album: String) {
-        favorites.toggleAlbum(_state.value.albums.firstOrNull { it.artist == artist && it.album == album }
-            ?: AlbumRow(artist = artist, album = album))
+        favorites.toggleAlbum(AlbumRow(artist = artist, album = album))
     }
 
     fun loadPlaylists() { playlists.load() }
@@ -242,6 +240,7 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
     fun consumePlaylistDeletion(id: Long) = playlists.consumeDeletion(id)
     fun deletePlaylist(id: Long) { playlists.delete(id) }
     fun addToPlaylist(id: Long, trackId: Long) { playlists.add(id, trackId) }
+    fun addTracksToPlaylist(id: Long, trackIds: List<Long>) { playlists.addTracks(id, trackIds) }
     fun removeFromPlaylist(id: Long, itemId: String) { playlists.remove(id, itemId) }
     fun movePlaylistItem(p: Playlist, index: Int, delta: Int) { playlists.move(p, index, delta) }
     fun artworkUrl(path: String?, width: Int): String? = path?.let {

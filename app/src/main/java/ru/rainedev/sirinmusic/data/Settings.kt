@@ -39,9 +39,9 @@ class Settings(context: Context) : ConnectionSettings {
     private val appearancePrefs = context.getSharedPreferences("sirin_appearance", Context.MODE_PRIVATE)
     private val _appearance = MutableStateFlow(Appearance(
         theme = runCatching { ThemeMode.valueOf(appearancePrefs.getString("theme", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM),
-        dynamicColor = appearancePrefs.getBoolean("dynamic_color", true),
+        dynamicColor = appearancePrefs.getBoolean("dynamic_color", false),
         customColor = appearancePrefs.getInt("custom_color", 0xFF6750A4.toInt()),
-        palette = runCatching { Palette.valueOf(appearancePrefs.getString("palette", "SIRIN")!!) }.getOrDefault(Palette.SIRIN),
+        palette = runCatching { Palette.valueOf(appearancePrefs.getString("palette", "RAINEDEV")!!) }.getOrDefault(Palette.RAINEDEV),
     ))
     val appearance = _appearance.asStateFlow()
 
@@ -101,6 +101,8 @@ class Settings(context: Context) : ConnectionSettings {
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class Palette(private val labelRes: Int, val seed: Int) {
+    // Значение по умолчанию: тёмная тема повторяет веб-издание rainedev (см. rainedev.css).
+    RAINEDEV(R.string.settings_12, 0xFFD0BCFF.toInt()),
     SIRIN(R.string.settings_1, 0xFF9B4220.toInt()), FOREST(R.string.settings_2, 0xFF386A20.toInt()),
     OCEAN(R.string.settings_3, 0xFF00658E.toInt()), SUNSET(R.string.settings_4, 0xFF904B40.toInt()),
     LAVENDER(R.string.settings_5, 0xFF6750A4.toInt()), ROSE(R.string.settings_6, 0xFFAD1457.toInt()),
@@ -109,8 +111,8 @@ enum class Palette(private val labelRes: Int, val seed: Int) {
     CUSTOM(R.string.settings_11, 0xFF6750A4.toInt());
     val label: String get() = strings(labelRes)
 }
-data class Appearance(val theme: ThemeMode = ThemeMode.SYSTEM, val dynamicColor: Boolean = true,
-    val palette: Palette = Palette.SIRIN, val customColor: Int = 0xFF6750A4.toInt())
+data class Appearance(val theme: ThemeMode = ThemeMode.SYSTEM, val dynamicColor: Boolean = false,
+    val palette: Palette = Palette.RAINEDEV, val customColor: Int = 0xFF6750A4.toInt())
 
 data class CacheSettings(val cacheMusic: Boolean = true, val prefetchQueue: Boolean = true,
     val limitBytes: Long = DEFAULT_LIMIT_BYTES) {

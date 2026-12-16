@@ -175,9 +175,8 @@ internal fun ProfileDetails(
         state.rules.forEach { rule ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    val track = rule.targetKey.toLongOrNull()?.let { id -> state.tracks.firstOrNull { it.key == id } }
-                    Text(if (rule.targetType == "track" && track != null) listOfNotNull(track.artist, track.title).joinToString(" — ")
-                        else rule.targetKey.replace("|", " — "))
+                    // Библиотека больше не грузится целиком — подпись правила берём из ключа.
+                    Text(rule.targetKey.replace("|", " — "))
                     Text(listOfNotNull(when (rule.targetType) { "artist" -> strings(R.string.profile_details_41); "album" -> strings(R.string.profile_details_42); else -> strings(R.string.profile_details_43) },
                         rule.remaining?.takeIf { it.isNotBlank() }).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                 }

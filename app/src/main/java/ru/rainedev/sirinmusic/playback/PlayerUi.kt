@@ -1,5 +1,6 @@
 package ru.rainedev.sirinmusic.playback
 
+import ru.rainedev.sirinmusic.data.RadioAnchor
 import ru.rainedev.sirinmusic.data.Track
 
 data class PlayerUi(
@@ -10,8 +11,6 @@ data class PlayerUi(
     val maturity: String? = null,
     val mode: String = "",
     val isPlaying: Boolean = false,
-    val positionSec: Double = 0.0,
-    val durationSec: Double = 0.0,
     val busy: Boolean = false,
     val error: String? = null,
     val favorites: Set<Long> = emptySet(),
@@ -21,4 +20,16 @@ data class PlayerUi(
     val ended: Boolean = false,
     val repeatOne: Boolean = false,
     val repeatAll: Boolean = false,
+    /** Якорь радио-сессии; null вне радио или без якоря — тогда «ближе/шире» скрыты. */
+    val anchor: RadioAnchor? = null,
+    val stationName: String? = null,
+)
+
+/**
+ * Прогресс трека — отдельный от PlayerUi поток (PlaybackController.progress):
+ * тикер каждые 500 мс не должен пересобирать экраны со списками.
+ */
+data class PlaybackProgress(
+    val positionSec: Double = 0.0,
+    val durationSec: Double = 0.0,
 )

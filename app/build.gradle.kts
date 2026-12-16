@@ -59,6 +59,18 @@ android {
 
     buildTypes {
         debug {
+            // Стабильный debug-кейстор в репозитории: дебаг-сборки с любой машины
+            // (и с CI) подписаны одним ключом, поэтому ставятся поверх друг друга
+            // через adb install -r без удаления старой версии. Ключ только для
+            // debug-сборок; релизы подписываются SIRIN_KEYSTORE_PATH в CI.
+            if (file("debug.keystore").exists()) {
+                signingConfig = signingConfigs.create("debugShared") {
+                    storeFile = file("debug.keystore")
+                    storePassword = "android"
+                    keyAlias = "androiddebugkey"
+                    keyPassword = "android"
+                }
+            }
             if (sideBySide) {
                 applicationIdSuffix = ".dev"
                 versionNameSuffix = "-dev"

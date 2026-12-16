@@ -59,6 +59,15 @@ class PlaybackController(
     private val _ui = MutableStateFlow(PlayerUi())
     val ui: StateFlow<PlayerUi> = _ui.asStateFlow()
 
+    /**
+     * Прогресс воспроизведения — отдельный поток: тикер обновляет его каждые
+     * 500 мс, и если бы positionSec жил в PlayerUi, каждое тик-значение порождало
+     * бы пересборку всего дерева экранов (списки, навигация) — скролл дёргался.
+     * Читают его только мини-плеер, «сейчас играет» и текст песни.
+     */
+    private val _progress = MutableStateFlow(PlaybackProgress())
+    val progress: StateFlow<PlaybackProgress> = _progress.asStateFlow()
+
     private val audioCache = (context.applicationContext as SirinApp).audioCache
 
     /** Поток идёт через кеш, когда кеширование включено; иначе — напрямую с сервера. */
@@ -100,7 +109,9 @@ class PlaybackController(
             val item = mediaItem(track)
             generation++ // Old pause saves/events must not overwrite the restored session.
             _ui.update { it.copy(sessionId = now.sessionId, queue = if (now.fixed) now.tracks else now.queue,
-                fixed = now.fixed, mode = now.mode.orEmpty(), maturity = now.maturity) }
+                fixed = now.fixed, mode = now.mode.orEmpty(), maturity = now.maturity,
+                anchor = if (now.fixed || now.mode != "radio") null else now.anchor,
+                stationName = now.name) }
             installTrack(track, safePlaybackPosition(saved.positionSec, track.duration ?: 0.0), saved.listenedSec, resumed = true, item = item)
         },
         onUnavailable = { syncUnavailable = true },
@@ -169,6 +180,24 @@ class PlaybackController(
                     player.play()
                     _ui.update { it.copy(error = null) }
                 }
+                PlaybackFailureAction.RETRY_SAME -> {
+                    // Переходящая сетевая ошибка (экран погаш, роуминг Wi-Fi, Doze,
+                    // перезапуск сервера): переоткрыть тот же поток с текущей позиции
+                    // с backoff, а не глушить воспроизведение в фоне.
+                    val position = player.currentPosition.coerceAtLeast(0)
+                    val item = player.currentMediaItem ?: return
+                    val delayMs = failures.transientDelayMs()
+                    val expected = generation
+                    scope.launch {
+                        delay(delayMs)
+                        // Пользователь мог сменить трек или поставить на паузу за время backoff.
+                        if (generation == expected && player.playWhenReady) {
+                            player.setMediaItem(item, position)
+                            player.prepare()
+                            _ui.update { it.copy(error = null) }
+                        }
+                    }
+                }
                 PlaybackFailureAction.ADVANCE -> {
                     val expected = generation
                     scope.launch { if (generation == expected) reportAndAdvance("track_end", "unplayable") }
@@ -206,7 +235,7 @@ class PlaybackController(
                 val pos = player.currentPosition.coerceAtLeast(0) / 1000.0
                 val dur = player.duration.let { if (it == C.TIME_UNSET) 0L else it } / 1000.0
                 if (player.isPlaying) listenedSec += 0.5
-                _ui.update { it.copy(positionSec = pos, durationSec = dur) }
+                _progress.update { it.copy(positionSec = pos, durationSec = dur) }
                 if (++cacheTicks >= 60) {
                     cacheTicks = 0
                     val cacheSettings = settings.cache.value
@@ -221,9 +250,31 @@ class PlaybackController(
 
     // ---- запуск источников ----
 
-    fun startRadio(seed: Long? = null) = load { api.startRadio(seed) }
+    fun startRadio(seed: Long? = null, artist: String? = null, album: String? = null) =
+        load { api.startRadio(seed, artist, album) }
 
-    fun playMix(kind: String) = load { api.playMix(kind) }
+    // Очередь закончилась (например, доиграл альбом): радио по альбому
+    // закончившегося трека. Кулдаун не даёт маленькой библиотеке зациклиться
+    // радио->ended->радио — как AUTO_RADIO_COOLDOWN_MS на вебе.
+    private var lastQueueRadioAt = 0L
+
+    private fun startQueueRadio(last: Track) {
+        val now = System.currentTimeMillis()
+        if (now - lastQueueRadioAt < 15_000) return
+        lastQueueRadioAt = now
+        val handoff = queueRadioHandoff(last)
+        startRadio(seed = handoff.trackId, artist = handoff.artist, album = handoff.album)
+    }
+
+    /** «Ближе»/«шире»: перестроить текущую радио-сессию, сохранив якорь (веб tuneRadio). */
+    fun tuneRadio(proximity: String) {
+        val snapshot = _ui.value
+        val session = snapshot.sessionId ?: return
+        if (snapshot.anchor?.kind.isNullOrBlank()) return
+        load { api.startRadio(sessionId = session, proximity = proximity) }
+    }
+
+    fun playMix(kind: String, startTrackId: Long? = null) = load { api.playMix(kind, startTrackId) }
 
     fun playTrack(trackId: Long) {
         val resumeIndex = fixedResumeIndex(_ui.value, trackId)
@@ -232,11 +283,105 @@ class PlaybackController(
     }
     fun playFavorite(trackId: Long) = load { api.playFavorite(trackId) }
 
+    /**
+     * Фиксированная очередь из показанного списка с нажатого трека — как playFixed
+     * с track_ids на вебе (страницы артиста/альбома).
+     */
+    fun playList(tracks: List<Track>, startIndex: Int, name: String) {
+        val ids = tracks.map { it.key }.filter { it > 0 }
+        val start = tracks.getOrNull(startIndex)?.key?.takeIf { it > 0 } ?: ids.firstOrNull() ?: return
+        load { api.playList(ids, start, name) }
+    }
+
     fun playArtist(artist: String) = load { api.playArtist(artist) }
 
     fun playAlbum(artist: String, album: String) = load { api.playAlbum(artist, album) }
     fun playPlaylist(id: Long, index: Int = 0) = load { api.playPlaylist(id, index) }
     fun setContexts(session: String, ids: List<String>) { _ui.update { if (it.sessionId == session) it.copy(contextIds = ids) else it } }
+
+    /**
+     * Убрать элемент из очереди радио (свайп в плеере). Список приходит
+     * ответом сервера; onResult получает текст ошибки или null при успехе.
+     */
+    fun removeFromQueue(index: Int, onResult: (String?) -> Unit) {
+        val session = _ui.value.sessionId
+        if (session == null) {
+            onResult(strings(R.string.playback_controller_8))
+            return
+        }
+        scope.launch {
+            try {
+                val reply = api.removeQueued(session, index)
+                _ui.update { if (it.sessionId == session) it.copy(
+                    queue = if (reply.fixed) reply.tracks else reply.queue,
+                    fixed = reply.fixed,
+                ) else it }
+                onResult(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(e.message)
+            }
+        }
+    }
+
+    /**
+     * Альбом в очередь текущей сессии («Следующим»/«В конец» на странице альбома).
+     * Воспроизведение не прерывается; onResult получает текст ошибки или null при успехе.
+     */
+    fun enqueueAlbum(artist: String, album: String, position: String, onResult: (String?) -> Unit) {
+        val session = _ui.value.sessionId
+        if (session == null) {
+            onResult(strings(R.string.playback_controller_8))
+            return
+        }
+        scope.launch {
+            try {
+                val reply = api.enqueue(session, artist = artist, album = album, position = position)
+                _ui.update { if (it.sessionId == session) it.copy(
+                    queue = if (reply.fixed) reply.tracks else reply.queue,
+                    fixed = reply.fixed,
+                ) else it }
+                onResult(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(e.message)
+            }
+        }
+    }
+    /**
+     * Треки в очередь текущей сессии («Следующим»/«В конец» из меню трека на любой
+     * странице со списком). Воспроизведение не прерывается; onResult получает текст
+     * ошибки или null при успехе.
+     */
+    fun enqueueTracks(tracks: List<Track>, position: String, onResult: (String?) -> Unit) {
+        val session = _ui.value.sessionId
+        if (session == null) {
+            onResult(strings(R.string.playback_controller_8))
+            return
+        }
+        val ids = tracks.filter { it.ready }.map { it.key }.filter { it > 0 }
+        if (ids.isEmpty()) {
+            onResult(null)
+            return
+        }
+        scope.launch {
+            try {
+                val reply = api.enqueue(session, position = position, trackIds = ids)
+                _ui.update { if (it.sessionId == session) it.copy(
+                    queue = if (reply.fixed) reply.tracks else reply.queue,
+                    fixed = reply.fixed,
+                ) else it }
+                onResult(null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                onResult(e.message)
+            }
+        }
+    }
+
     fun setFavorites(ids: Set<Long>) { _ui.update { it.copy(favorites = ids) } }
 
 
@@ -267,6 +412,9 @@ class PlaybackController(
                     ratingPending = emptySet(),
                     maturity = reply.maturity ?: it.maturity,
                     mode = reply.mode ?: it.mode,
+                    // Якорь имеет смысл только в радио-режиме (как syncRadioChrome на вебе).
+                    anchor = if (reply.fixed || (reply.mode ?: it.mode) != "radio") null else reply.anchor,
+                    stationName = reply.name,
                     busy = false,
                 ) }
                 play(current, startTicket, item)
@@ -310,9 +458,9 @@ class PlaybackController(
 
     fun seekTo(sec: Double) {
         restorer.cancel()
-        val position = safePlaybackPosition(sec, _ui.value.durationSec)
+        val position = safePlaybackPosition(sec, _progress.value.durationSec)
         player.seekTo((position * 1000).toLong())
-        _ui.update { it.copy(positionSec = position) }
+        _progress.update { it.copy(positionSec = position) }
         if (ownsPlayback) syncOnce()
     }
 
@@ -364,9 +512,10 @@ class PlaybackController(
         _ui.update { it.copy(ratingPending = it.ratingPending + id) }
         scope.launch {
             try {
+                val progress = _progress.value
                 val reply = api.event(type, id, session, current?.impressionId,
-                    if (current != null) snapshot.positionSec else 0.0,
-                    if (current != null) snapshot.durationSec else 0.0,
+                    if (current != null) progress.positionSec else 0.0,
+                    if (current != null) progress.durationSec else 0.0,
                     if (current != null) listenedSec else 0.0)
                 if (generation == requestGeneration) {
                     applyQueue(reply)
@@ -407,13 +556,14 @@ class PlaybackController(
         val requestGeneration = generation
         scope.launch {
             runCatching {
+                val progress = _progress.value
                 api.event(
                     type = type,
                     trackId = cur.key,
                     sessionId = snapshot.sessionId,
                     impressionId = cur.impressionId,
-                    positionSec = snapshot.positionSec,
-                    durationSec = snapshot.durationSec,
+                    positionSec = progress.positionSec,
+                    durationSec = progress.durationSec,
                     listenedSec = listenedSec,
                 )
             }.onSuccess { if (generation == requestGeneration) applyQueue(it) }
@@ -431,10 +581,15 @@ class PlaybackController(
         val startTicket = startGate.ticket
         _ui.update { it.copy(busy = true, error = null) }
         try {
-            if (!saveRemoteState(!ownsPlayback, requestGeneration)) return
+            if (!saveRemoteState(!ownsPlayback, requestGeneration)) {
+                // Обрыв сети на границе трека не должен глушить всю очередь: один повтор.
+                delay(2_000)
+                if (!saveRemoteState(!ownsPlayback, requestGeneration)) return
+            }
             ownsPlayback = true
-            val event = pendingClose.event(type, snapshot.sessionId, cur, snapshot.positionSec,
-                snapshot.durationSec, listenedSec, reason)
+            val progress = _progress.value
+            val event = pendingClose.event(type, snapshot.sessionId, cur, progress.positionSec,
+                progress.durationSec, listenedSec, reason)
             val reply = api.event(event.type, event.trackId, event.sessionId, event.impressionId,
                 event.position, event.duration, event.listened, eventId = event.id, reason = event.reason)
             if (requestGeneration != generation) return
@@ -452,6 +607,13 @@ class PlaybackController(
                         _ui.update { it.copy(queue = restart.tracks, fixed = restart.fixed) }
                         play(first, startTicket, firstItem)
                         prefetchQueue()
+                    } else if (reply.ended && startGate.allows(startTicket)) {
+                        // Очередь закончилась (например, доиграл альбом): не
+                        // останавливаться, а передать музыку радио — как
+                        // startQueueRadio на вебе.
+                        player.pause()
+                        _ui.update { it.copy(ended = true) }
+                        startQueueRadio(cur)
                     } else {
                         player.pause()
                         _ui.update { it.copy(ended = true) }
@@ -526,8 +688,8 @@ class PlaybackController(
         syncTicker?.cancel()
         listenedSec = listened.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
         startedReported = resumed
-        _ui.update { it.copy(current = track, positionSec = position, durationSec = track.duration ?: 0.0,
-            ended = false, busy = false) }
+        _ui.update { it.copy(current = track, ended = false, busy = false) }
+        _progress.update { PlaybackProgress(positionSec = position, durationSec = track.duration ?: 0.0) }
 
         player.playWhenReady = false
         player.setMediaItem(item, (position * 1000).toLong())
@@ -539,7 +701,14 @@ class PlaybackController(
         scope.launch {
             try {
                 if (!startGate.allows(startTicket)) return@launch
-                if (saveRemoteState(true, expectedGeneration, playing = true) && generation == expectedGeneration) {
+                var claimed = saveRemoteState(true, expectedGeneration, playing = true)
+                if (!claimed && generation == expectedGeneration && startGate.allows(startTicket)) {
+                    // Мимолётный обрыв сети при claim: один повтор, иначе запуск
+                    // воспроизведения (в т.ч. из уведомления в фоне) тихо умирает.
+                    delay(2_000)
+                    if (startGate.allows(startTicket)) claimed = saveRemoteState(true, expectedGeneration, playing = true)
+                }
+                if (claimed && generation == expectedGeneration) {
                     ownsPlayback = true
                     if (startGate.allows(startTicket)) {
                         // An error leaves ExoPlayer idle. An explicit Play must prepare it again.
@@ -578,7 +747,7 @@ class PlaybackController(
             val current = snapshot.current ?: return@withLock false
             if (syncUnavailable) return@withLock true
             val state = PlaybackState(snapshot.sessionId.orEmpty(), current.key,
-                safePlaybackPosition(player.currentPosition / 1000.0, snapshot.durationSec),
+                safePlaybackPosition(player.currentPosition / 1000.0, _progress.value.durationSec),
                 listenedSec, playing, settings.clientId)
             try {
                 val result = api.savePlaybackState(state, claim)
@@ -616,7 +785,7 @@ class PlaybackController(
         val snapshot = _ui.value
         val stoppedState = snapshot.current?.takeIf { ownsPlayback && !syncUnavailable }?.let {
             PlaybackState(snapshot.sessionId.orEmpty(), it.key,
-                safePlaybackPosition(player.currentPosition / 1000.0, snapshot.durationSec),
+                safePlaybackPosition(player.currentPosition / 1000.0, _progress.value.durationSec),
                 listenedSec, false, connection.clientId)
         }
         val stoppedConnection = connection

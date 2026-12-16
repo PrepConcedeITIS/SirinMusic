@@ -39,6 +39,7 @@ class PlaylistControllerTest : LocalizedTest() {
         }
         override suspend fun delete(id: Long) { beforeWrite(); writes++; rows = rows.filterNot { it.id == id } }
         override suspend fun add(id: Long, trackId: Long) { beforeWrite(); writes++ }
+        override suspend fun addTracks(id: Long, trackIds: List<Long>) { beforeWrite(); writes++ }
         override suspend fun remove(id: Long, itemId: String) { beforeWrite(); writes++ }
         override suspend fun reorder(id: Long, itemIds: List<String>): Playlist {
             beforeWrite(); writes++; reordered = itemIds

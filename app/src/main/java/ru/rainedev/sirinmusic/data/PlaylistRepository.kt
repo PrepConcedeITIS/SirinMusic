@@ -9,6 +9,7 @@ internal interface PlaylistRepository {
     suspend fun editSmart(playlist: Playlist, name: String, description: String, ruleJson: String): Playlist = error("Smart playlists are not supported")
     suspend fun delete(id: Long)
     suspend fun add(id: Long, trackId: Long)
+    suspend fun addTracks(id: Long, trackIds: List<Long>)
     suspend fun remove(id: Long, itemId: String)
     suspend fun reorder(id: Long, itemIds: List<String>): Playlist
 }
@@ -22,6 +23,7 @@ internal class MusikPlaylistRepository(private val api: MusikApi) : PlaylistRepo
     override suspend fun editSmart(playlist: Playlist, name: String, description: String, ruleJson: String) = api.editSmartPlaylist(playlist, name, description, ruleJson)
     override suspend fun delete(id: Long) = api.deletePlaylist(id)
     override suspend fun add(id: Long, trackId: Long) = api.addPlaylistTrack(id, trackId)
+    override suspend fun addTracks(id: Long, trackIds: List<Long>) = api.addPlaylistTracks(id, trackIds)
     override suspend fun remove(id: Long, itemId: String) = api.removePlaylistTrack(id, itemId)
     override suspend fun reorder(id: Long, itemIds: List<String>) = api.reorderPlaylist(id, itemIds)
 }

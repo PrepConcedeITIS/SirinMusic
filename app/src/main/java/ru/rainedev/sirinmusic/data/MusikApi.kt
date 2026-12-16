@@ -141,8 +141,51 @@ class MusikApi(private val settings: ConnectionSettings) {
 
     suspend fun health(): Health = get("/api/health")
 
-    suspend fun startRadio(seedTrackId: Long? = null): RadioStart =
-        post("/api/radio/start", if (seedTrackId != null) """{"seed_track_id":$seedTrackId}""" else "{}")
+    /**
+     * Радио по семени: трек, артист или альбом. session_id + proximity — не новая
+     * станция, а перестройка текущей («ближе»/«шире»), как tuneRadio в веб-версии.
+     */
+    suspend fun startRadio(
+        seedTrackId: Long? = null,
+        artist: String? = null,
+        album: String? = null,
+        sessionId: String? = null,
+        proximity: String? = null,
+    ): RadioStart {
+        val body = buildString {
+            append("{")
+            if (seedTrackId != null) append(""""seed_track_id":$seedTrackId,""")
+            if (!artist.isNullOrBlank()) append(""""seed_artist":${quote(artist)},""")
+            if (!album.isNullOrBlank()) append(""""seed_album":${quote(album)},""")
+            if (!sessionId.isNullOrBlank()) append(""""session_id":${quote(sessionId)},""")
+            if (!proximity.isNullOrBlank()) append(""""proximity":${quote(proximity)},""")
+            append("}")
+        }
+        return post("/api/radio/start", body)
+    }
+
+    /** Фиксированная очередь из явного списка треков, старт с нажатого (веб: playFixed track_ids). */
+    suspend fun playList(trackIds: List<Long>, startTrackId: Long, name: String): RadioStart {
+        require(trackIds.isNotEmpty())
+        return post("/api/play", """{"track_ids":[${trackIds.joinToString(",")}],"start_track_id":$startTrackId,"name":${quote(name)}}""")
+    }
+
+    /**
+     * Положить треки или альбом в очередь текущей сессии: "next" — следующим,
+     * "end" — в конец (POST /api/session/queue: track_ids | artist+album).
+     */
+    suspend fun enqueue(sessionId: String, artist: String? = null, album: String? = null, position: String,
+        trackIds: List<Long> = emptyList()): RadioStart {
+        require(position == "next" || position == "end")
+        val body = buildString {
+            append("""{"session_id":${quote(sessionId)},"position":${quote(position)}""")
+            if (trackIds.isNotEmpty()) append(""", "track_ids":[${trackIds.joinToString(",")}]""")
+            if (!artist.isNullOrBlank()) append(""", "artist":${quote(artist)}""")
+            if (!album.isNullOrBlank()) append(""", "album":${quote(album)}""")
+            append("}")
+        }
+        return post("/api/session/queue", body)
+    }
 
     suspend fun mixes(): MixesReply = get("/api/mixes")
 
@@ -151,7 +194,12 @@ class MusikApi(private val settings: ConnectionSettings) {
     fun compatibleStreamUrl(track: Track): String = url(track.streamPath).toHttpUrlOrNull()!!
         .newBuilder().setQueryParameter("q", "mp3").build().toString()
 
-    suspend fun playMix(kind: String): RadioStart = post("/api/mixes/$kind/play")
+    suspend fun playMix(kind: String, startTrackId: Long? = null): RadioStart =
+        post("/api/mixes/$kind/play", startTrackId?.let { """{"start_track_id":$it}""" } ?: "{}")
+
+    /** Список треков подборки: страница подборки открывается как альбом, а не запускается сразу. */
+    suspend fun mixTracks(kind: String): MixTracks =
+        get("/api/mixes/" + java.net.URLEncoder.encode(kind, "UTF-8") + "/tracks")
 
     suspend fun playTrack(trackId: Long): RadioStart = post("/api/play", """{"track_id":$trackId}""")
 
@@ -179,6 +227,70 @@ class MusikApi(private val settings: ConnectionSettings) {
     suspend fun artists(): ArtistsReply = get("/api/artists")
 
     suspend fun albums(): AlbumsReply = get("/api/albums")
+
+    /**
+     * Постраничный /api/library как на вебе: q, sort, seed (стабильный shuffle
+     * при sort=random), offset/limit. Общее число совпадений сервер отдаёт
+     * в заголовке X-Total-Count — только поэтому запрос идёт напрямую через client.
+     */
+    suspend fun libraryPage(
+        q: String = "",
+        sort: String = "",
+        seed: Long = 0,
+        offset: Int = 0,
+        limit: Int = 100,
+        artist: String? = null,
+        album: String? = null,
+    ): LibraryPage {
+        val query = pageQuery(q, sort, seed, offset, limit, listOf("artist" to artist.orEmpty(), "album" to album.orEmpty()))
+        val path = "/api/library" + if (query.isEmpty()) "" else "?$query"
+        return withContext(Dispatchers.IO) {
+            val connection = settings.snapshot()
+            val request = Request.Builder().url(url(path, connection))
+                .tag(ServerConnection::class.java, connection).get().build()
+            // Лямбда awaitBody не suspend — читаем тело и заголовок, декодируем снаружи.
+            client.newCall(request).awaitBody { response ->
+                val text = response.body.string()
+                if (!response.isSuccessful) throw ApiException(response.code, shortError(response.code, text))
+                text to (response.header("X-Total-Count")?.toIntOrNull() ?: 0)
+            }.let { (text, total) -> LibraryPage(decodeApiJson<List<Track>>(text), total) }
+        }
+    }
+
+    suspend fun artistsPage(q: String = "", sort: String = "", seed: Long = 0, offset: Int = 0, limit: Int = 100): ArtistsReply {
+        val query = pageQuery(q, sort, seed, offset, limit)
+        return get("/api/artists" + if (query.isEmpty()) "" else "?$query")
+    }
+
+    suspend fun albumsPage(artist: String? = null, q: String = "", sort: String = "", seed: Long = 0, offset: Int = 0, limit: Int = 100): AlbumsReply {
+        val query = pageQuery(q, sort, seed, offset, limit, listOf("artist" to artist.orEmpty()))
+        return get("/api/albums" + if (query.isEmpty()) "" else "?$query")
+    }
+
+    private fun pageQuery(
+        q: String,
+        sort: String,
+        seed: Long,
+        offset: Int,
+        limit: Int,
+        extra: List<Pair<String, String>> = emptyList(),
+    ): String {
+        val parts = mutableListOf<String>()
+        if (q.isNotBlank()) parts += "q=" + segment(q)
+        if (sort.isNotBlank()) parts += "sort=" + segment(sort)
+        if (sort == "random") parts += "seed=$seed"
+        extra.forEach { (name, value) -> if (value.isNotBlank()) parts += "$name=" + segment(value) }
+        if (offset > 0) parts += "offset=$offset"
+        if (limit > 0) parts += "limit=$limit"
+        return parts.joinToString("&")
+    }
+
+    /** Убрать один элемент из очереди по индексу Upcoming() — свайп в плеере. */
+    suspend fun removeQueued(sessionId: String, index: Int): RadioStart {
+        require(index >= 0)
+        return json.decodeFromString(
+            raw("/api/session/queue", """{"session_id":${quote(sessionId)},"index":$index}""", "DELETE"))
+    }
 
     suspend fun toggleFavorite(trackId: Long): FavoriteReply =
         post("/api/favorites/toggle", """{"type":"track","track_id":$trackId}""")
@@ -215,6 +327,12 @@ class MusikApi(private val settings: ConnectionSettings) {
     suspend fun deletePlaylist(id: Long) { raw("/api/playlists/$id?hard=1", null, "DELETE") }
     suspend fun addPlaylistTrack(id: Long, trackId: Long) {
         raw("/api/playlists/$id/tracks", """{"track_id":$trackId}""")
+    }
+
+    /** Массовое добавление (веб «в плейлист» с плитки артиста/альбома). */
+    suspend fun addPlaylistTracks(id: Long, trackIds: List<Long>) {
+        require(trackIds.isNotEmpty())
+        raw("/api/playlists/$id/tracks", """{"track_ids":[${trackIds.joinToString(",")}]}""")
     }
     suspend fun removePlaylistTrack(id: Long, itemId: String) {
         val encoded = java.net.URLEncoder.encode(itemId, "UTF-8").replace("+", "%20")

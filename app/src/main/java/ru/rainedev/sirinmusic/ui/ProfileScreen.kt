@@ -33,7 +33,9 @@ fun ProfileScreen(
     var confirmLogout by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(contentPadding).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        // rainedev: акцентная карточка вкуса со скруглением 32, как .rd-taste-card/.home-intro.
+        Card(shape = MaterialTheme.shapes.extraLarge,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.Radio, null)
                 Text(strings(R.string.profile_screen_1), style = MaterialTheme.typography.headlineSmall)
@@ -68,7 +70,8 @@ fun ProfileScreen(
         }
         ProfileDetails(state, contextIds, hasSession, onExplore, onCreateContext, onToggleContext,
             onDeleteContext, onRestoreRule, onCreateShare, onShare, onRevokeShare)
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Card(shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Rounded.Dns, null); Text(strings(R.string.profile_screen_11), style = MaterialTheme.typography.titleMedium)
@@ -96,7 +99,9 @@ fun ProfileScreen(
 
 @Composable
 private fun ProfileStat(label: String, value: Int) {
-    Card(Modifier.widthIn(min = 140.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+    // Статистика вкуса — плоские карточки со скруглением 24, как .mix-card на вебе.
+    Card(Modifier.widthIn(min = 140.dp), shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(value.toString(), style = MaterialTheme.typography.headlineMedium)
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

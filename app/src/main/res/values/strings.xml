@@ -286,6 +286,7 @@
     <string name="settings_9">Indigo</string>
     <string name="settings_10">Graphite</string>
     <string name="settings_11">Custom color</string>
+    <string name="settings_12">RaineDev</string>
     <string name="playback_controller_1">Could not play: %1$s</string>
     <string name="playback_controller_2">Several tracks in a row could not be played. Choose another track.</string>
     <string name="playback_controller_3">The server did not return an available track</string>
@@ -583,4 +584,37 @@
     <string name="about_musik_link">musik on GitHub</string>
     <string name="privacy_policy_open_failed">Could not open the browser. Visit https://rainedev.ru/en/sirin/privacy/</string>
     <string name="browser_open_failed">No app is available to open this link.</string>
+    <string name="entity_screen_listen_all">Listen to all</string>
+    <string name="entity_screen_radio">Radio</string>
+    <string name="entity_screen_to_playlist">Add to playlist</string>
+    <string name="entity_screen_play_next">Play next</string>
+    <string name="entity_screen_queue_end">To the end</string>
+    <string name="entity_screen_albums">Albums</string>
+    <string name="entity_screen_various">Various artists</string>
+    <string name="entity_screen_no_album_tracks">This album has no tracks in the library</string>
+    <string name="entity_screen_no_artist_tracks">This artist has no tracks in the library</string>
+    <string name="now_playing_screen_closer">Closer</string>
+    <string name="now_playing_screen_wider">Wider</string>
+    <string name="playback_controller_8">Play something first</string>
+    <string name="queue_menu_next">Play next</string>
+    <string name="queue_menu_end">Add to queue</string>
+    <string name="mix_screen_empty">The selection is empty</string>
+    <string name="queue_toast_next">Plays next</string>
+    <string name="queue_toast_end">Added to the end of the queue</string>
+    <string name="sort_by_artist">By artist</string>
+    <string name="sort_by_title">By title</string>
+    <string name="sort_by_album">By album</string>
+    <string name="sort_by_plays">Most played</string>
+    <string name="sort_by_stale">Lapsed</string>
+    <string name="sort_by_never">Never played</string>
+    <string name="sort_by_name">By name</string>
+    <string name="sort_most_tracks">Most tracks</string>
+    <string name="sort_by_track_count">By track count</string>
+    <plurals name="album_count"><item quantity="one">%1$d album</item><item quantity="other">%1$d albums</item></plurals>
+    <string name="sort_random">Random</string>
+    <string name="library_screen_count">Showing %1$d of %2$d</string>
+    <string name="track_target_album">Album: %1$s</string>
+    <string name="track_target_artist">Artist: %1$s</string>
+    <string name="track_target_cancel">Cancel</string>
+    <string name="queue_remove">Remove from queue</string>
 </resources>

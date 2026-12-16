@@ -3,7 +3,9 @@ package ru.rainedev.sirinmusic.ui
 import ru.rainedev.sirinmusic.R
 import ru.rainedev.sirinmusic.strings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.layout.Arrangement
@@ -108,6 +110,11 @@ fun LoginScreen(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        // rainedev .login-card: панель surface-strong со скруглением 28 и тонкой рамкой.
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.widthIn(max = 520.dp)) {
+        Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(shape = MaterialTheme.shapes.extraLarge, color = androidx.compose.ui.graphics.Color(0xFF211C19),
             modifier = Modifier.padding(bottom = 20.dp)) {
             androidx.compose.foundation.Image(
@@ -231,6 +238,8 @@ fun LoginScreen(
             Text(strings(R.string.login_screen_14))
         }
         PrivacyPolicyLink(Modifier.padding(top = 12.dp))
+        }
+        }
     }
     }
 }

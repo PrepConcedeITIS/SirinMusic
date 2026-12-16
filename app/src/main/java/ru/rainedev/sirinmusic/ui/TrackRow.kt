@@ -22,7 +22,10 @@ fun FavoriteButton(selected: Boolean, enabled: Boolean = true, onClick: () -> Un
 @Composable
 fun TrackRow(track: Track, artworkUrl: (String?, Int) -> String?, favorite: Boolean,
     rating: String?, favoriteBusy: Boolean, ratingEnabled: Boolean,
-    onPlay: () -> Unit, onFavorite: () -> Unit, onRate: (String) -> Unit, onAddToPlaylist: () -> Unit) {
+    onPlay: () -> Unit, onFavorite: () -> Unit, onRate: (String) -> Unit, onAddToPlaylist: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
+    /** «Следующим»/«В конец очереди» (position); null — пункты меню скрыты. */
+    onEnqueue: ((position: String) -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     RowCard(artworkUrl(track.artworkPath, 96), track.title ?: strings(R.string.track_row_3),
         listOfNotNull(track.artist, track.album, if (!track.ready) strings(R.string.track_row_4) else null).joinToString(" · "),
@@ -37,9 +40,17 @@ fun TrackRow(track: Track, artworkUrl: (String?, Int) -> String?, favorite: Bool
                     DropdownMenuItem(text = { Text(if (rating == "dislike") strings(R.string.track_row_7) else strings(R.string.now_playing_screen_3)) },
                         leadingIcon = { Icon(Icons.Rounded.ThumbDown, null) }, enabled = ratingEnabled && rating != "dislike",
                         onClick = { menu = false; onRate("dislike") })
+                    // Очередь текущей сессии: доступно, когда есть что добавлять.
+                    if (onEnqueue != null) {
+                        DropdownMenuItem(text = { Text(strings(R.string.queue_menu_next)) },
+                            enabled = track.ready, onClick = { menu = false; onEnqueue("next") })
+                        DropdownMenuItem(text = { Text(strings(R.string.queue_menu_end)) },
+                            enabled = track.ready, onClick = { menu = false; onEnqueue("end") })
+                    }
                     DropdownMenuItem(text = { Text(strings(R.string.now_playing_screen_4)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                         onClick = { menu = false; onAddToPlaylist() })
                 }
             }
-        }, onClick = { if (track.ready) onPlay() })
+        }, onLongClick = if (track.ready && onLongPress != null) onLongPress else null,
+        onClick = { if (track.ready) onPlay() })
 }
