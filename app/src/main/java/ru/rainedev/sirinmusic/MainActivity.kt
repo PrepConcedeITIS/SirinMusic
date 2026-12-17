@@ -383,7 +383,7 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                             onPrevious = { vm.playback.previous() },
                             onTuneRadio = vm.playback::tuneRadio,
                             onOpenArtist = ::openArtist,
-                            onOpenAlbum = { player.current?.let { t -> openAlbum(albumOwnerOf(t), t.album?.trim().orEmpty()) } },
+                            onOpenAlbum = { t -> openAlbum(albumOwnerOf(t), t.album?.trim().orEmpty()) },
                             onRemoveQueue = { index -> vm.playback.removeFromQueue(index) { error -> error?.let { vm.showMessage(it) } } })
                     }
                     composable("lyrics") { LyricsScreen(app.api, player, progress, vm.playback::seekTo, padding,

@@ -115,7 +115,7 @@ fun NowPlayingScreen(
     onPrevious: () -> Unit,
     onTuneRadio: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
-    onOpenAlbum: () -> Unit,
+    onOpenAlbum: (Track) -> Unit,
     onRemoveQueue: (Int) -> Unit,
 ) {
     var longPressTrack by remember { mutableStateOf<Track?>(null) }
@@ -176,8 +176,8 @@ fun NowPlayingScreen(
                             Text(name, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
-                    if (albumName.isNotEmpty()) {
-                        TextButton(onClick = onOpenAlbum) {
+                    if (albumName.isNotEmpty() && track != null) {
+                        TextButton(onClick = { onOpenAlbum(track) }) {
                             Text(albumName, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
@@ -321,7 +321,7 @@ fun NowPlayingScreen(
         if (ui.queue.isEmpty()) item { Text(strings(R.string.now_playing_screen_7), Modifier.padding(24.dp)) }
     }
     longPressTrack?.let { t ->
-        TrackTargetDialog(track = t, onOpenAlbum = onOpenAlbum, onOpenArtist = onOpenArtist,
+        TrackTargetDialog(track = t, onOpenAlbum = { onOpenAlbum(t) }, onOpenArtist = onOpenArtist,
             onDismiss = { longPressTrack = null })
     }
     BoxWithConstraints(Modifier.fillMaxSize().padding(contentPadding)) {

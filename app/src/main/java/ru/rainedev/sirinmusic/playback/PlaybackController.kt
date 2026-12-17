@@ -142,6 +142,8 @@ class PlaybackController(
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
+            // Hold CPU and Wi-Fi locks while playing so screen-off/Doze does not stall the stream.
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .also { it.addListener(PlayerEvents()) }
     }
