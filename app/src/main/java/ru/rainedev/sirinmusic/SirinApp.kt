@@ -16,6 +16,7 @@ class SirinApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.install(this)
         TextResources.install(this)
         updates.initialize()
     }
@@ -47,6 +48,7 @@ class SirinApp : Application(), SingletonImageLoader.Factory {
             .build()
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) AppLog.i("Memory", "trim level=$level")
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
             level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {

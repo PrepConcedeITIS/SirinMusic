@@ -1,7 +1,9 @@
 package ru.rainedev.sirinmusic.data
 
+import ru.rainedev.sirinmusic.AppLog
 import ru.rainedev.sirinmusic.R
 import ru.rainedev.sirinmusic.strings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -70,14 +72,22 @@ class MusikApi(private val settings: ConnectionSettings) {
     }
 
     private suspend fun raw(path: String, body: String?, method: String = if (body == null) "GET" else "POST"): String = withContext(Dispatchers.IO) {
-        val payload = body?.toRequestBody(JSON_TYPE)
-        val connection = settings.snapshot()
-        val request = Request.Builder().url(url(path, connection)).tag(ServerConnection::class.java, connection)
-            .method(method, payload).build()
-        client.newCall(request).awaitBody { response ->
-            val text = response.body.string()
-            if (!response.isSuccessful) throw ApiException(response.code, shortError(response.code, text))
-            text
+        try {
+            val payload = body?.toRequestBody(JSON_TYPE)
+            val connection = settings.snapshot()
+            val request = Request.Builder().url(url(path, connection)).tag(ServerConnection::class.java, connection)
+                .method(method, payload).build()
+            client.newCall(request).awaitBody { response ->
+                val text = response.body.string()
+                if (!response.isSuccessful) throw ApiException(response.code, shortError(response.code, text))
+                text
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Never log the full URL: it may contain a session id or a local path.
+            AppLog.e("Api", "$method ${path.substringBefore('?')} failed", e)
+            throw e
         }
     }
 

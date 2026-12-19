@@ -63,11 +63,13 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
     var clearing by remember { mutableStateOf(false) }
     var audioBytes by remember { mutableLongStateOf(0L) }
     var clearingAudio by remember { mutableStateOf(false) }
+    var logBytes by remember { mutableLongStateOf(0L) }
     var confirmUnlimitedCache by remember { mutableStateOf(false) }
     val cacheSettings by app.settings.cache.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
         cacheBytes = app.imageCache.diskBytes()
         audioBytes = app.audioCache.bytes()
+        logBytes = AppLog.sizeBytes()
     }
     val scope = rememberCoroutineScope()
     val snack = remember { SnackbarHostState() }
@@ -75,6 +77,7 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
     val wide = maxWidth >= 840.dp
     BackHandler(enabled = !wide && page != null) { pageName = null }
     val activePage = page ?: if (wide) SettingsPage.APPEARANCE else null
+    LaunchedEffect(activePage) { if (activePage == SettingsPage.LOGS) logBytes = AppLog.sizeBytes() }
     Scaffold(topBar = { TopAppBar(title = { Text(if (wide) strings(R.string.main_activity_11) else page?.title ?: strings(R.string.main_activity_11)) }, navigationIcon = {
         IconButton(onClick = { if (!wide && page != null) pageName = null else onBack() }) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, strings(R.string.about_activity_2))
@@ -157,7 +160,7 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
                         if (enabled) confirmUnlimitedCache = true
                         else {
                             app.settings.setCacheSettings(cacheSettings.copy(limitBytes = CacheSettings.DEFAULT_LIMIT_BYTES))
-                            scope.launch { app.audioCache.trimTo(CacheSettings.DEFAULT_LIMIT_BYTES) }
+                            scope.launch { runCatching { app.audioCache.trimTo(CacheSettings.DEFAULT_LIMIT_BYTES) } }
                         }
                     }) })
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
@@ -168,7 +171,7 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
                     FilterChip(selected = cacheSettings.limitBytes == bytes,
                         onClick = {
                             app.settings.setCacheSettings(cacheSettings.copy(limitBytes = bytes))
-                            scope.launch { app.audioCache.trimTo(bytes) }
+                            scope.launch { runCatching { app.audioCache.trimTo(bytes) } }
                         },
                         label = { Text(android.text.format.Formatter.formatShortFileSize(app, bytes)) })
                 }
@@ -214,6 +217,29 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
                 }
             }, modifier = Modifier.padding(top = 12.dp)) { Text(if (clearingAudio) strings(R.string.settings_activity_15) else strings(R.string.settings_activity_28)) }
 
+            }
+            if (activePage == SettingsPage.LOGS) {
+            Text(strings(R.string.logs_screen_1), style = MaterialTheme.typography.titleLarge)
+            Text(strings(R.string.logs_screen_2), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 12.dp))
+            Text(strings(R.string.logs_screen_3,
+                android.text.format.Formatter.formatShortFileSize(app, logBytes)),
+                modifier = Modifier.padding(top = 12.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+                OutlinedButton(onClick = {
+                    val message = when {
+                        AppLog.sizeBytes() == 0L -> R.string.logs_screen_7
+                        !AppLog.share(activity) -> R.string.logs_screen_8
+                        else -> null
+                    }
+                    if (message != null) scope.launch { snack.showSnackbar(strings(message)) }
+                }) { Text(strings(R.string.logs_screen_4)) }
+                OutlinedButton(onClick = {
+                    AppLog.clear()
+                    logBytes = AppLog.sizeBytes()
+                    scope.launch { snack.showSnackbar(strings(R.string.logs_screen_6)) }
+                }) { Text(strings(R.string.logs_screen_5)) }
+            }
             }
             if (activePage == SettingsPage.CONNECTION) {
             Text(strings(R.string.settings_activity_17), style = MaterialTheme.typography.titleLarge)

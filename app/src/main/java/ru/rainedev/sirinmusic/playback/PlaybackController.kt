@@ -34,6 +34,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import ru.rainedev.sirinmusic.AppLog
 import ru.rainedev.sirinmusic.SirinApp
 import ru.rainedev.sirinmusic.data.ApiException
 import ru.rainedev.sirinmusic.data.PlaybackState
@@ -96,6 +97,8 @@ class PlaybackController(
     private var sessionConnection = settings.snapshot()
     private var syncUnavailable = false
     private var syncTicker: Job? = null
+    private var syncJob: Job? = null
+    private var syncError: String? = null
     private val syncMutex = Mutex()
     private val pendingClose = PendingPlaybackClose()
     private val failures = PlaybackFailures()
@@ -155,6 +158,7 @@ class PlaybackController(
             }
         }
         override fun onPlayerError(error: PlaybackException) {
+            AppLog.e("Playback", "player error ${error.errorCodeName}", error)
             if (_ui.value.busy) {
                 _ui.update { it.copy(error = strings(R.string.playback_controller_1, error.errorCodeName)) }
                 return // A pending source change or close request owns the transition.
@@ -242,7 +246,9 @@ class PlaybackController(
                     cacheTicks = 0
                     val cacheSettings = settings.cache.value
                     if (cacheSettings.cacheMusic && cacheSettings.limitBytes > 0) {
-                        scope.launch(Dispatchers.IO) { audioCache.trimTo(cacheSettings.limitBytes) }
+                        scope.launch(Dispatchers.IO) {
+                            runCatching { audioCache.trimTo(cacheSettings.limitBytes) }
+                        }
                     }
                 }
                 delay(500)
@@ -423,6 +429,7 @@ class PlaybackController(
                 prefetchQueue()
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
+                AppLog.e("Playback", "load failed", e)
                 if (generation == requestGeneration) _ui.update { it.copy(busy = false, error = e.message) }
             }
         }
@@ -583,17 +590,18 @@ class PlaybackController(
         val startTicket = startGate.ticket
         _ui.update { it.copy(busy = true, error = null) }
         try {
-            if (!saveRemoteState(!ownsPlayback, requestGeneration)) {
-                // Обрыв сети на границе трека не должен глушить всю очередь: один повтор.
-                delay(2_000)
-                if (!saveRemoteState(!ownsPlayback, requestGeneration)) return
-            }
+            // saveRemoteState retries transient network failures with backoff, so a
+            // track boundary hiccup does not stall the queue.
+            if (!saveRemoteState(!ownsPlayback, requestGeneration)) return
             ownsPlayback = true
             val progress = _progress.value
             val event = pendingClose.event(type, snapshot.sessionId, cur, progress.positionSec,
                 progress.durationSec, listenedSec, reason)
-            val reply = api.event(event.type, event.trackId, event.sessionId, event.impressionId,
-                event.position, event.duration, event.listened, eventId = event.id, reason = event.reason)
+            // The close event is idempotent (fixed eventId), so retrying cannot double-count.
+            val reply = PlaybackRetry.run(stillWanted = { requestGeneration == generation }) {
+                api.event(event.type, event.trackId, event.sessionId, event.impressionId,
+                    event.position, event.duration, event.listened, eventId = event.id, reason = event.reason)
+            } ?: return
             if (requestGeneration != generation) return
             val action = advanceAction(reply, snapshot.fixed, cur)
             val nextItem = if (action == AdvanceAction.PLAY_NEXT) mediaItem(requireNotNull(reply.next)) else null
@@ -625,7 +633,10 @@ class PlaybackController(
                 AdvanceAction.KEEP_CURRENT -> Unit // Duplicate close: never seek/restart the same impression.
             }
         } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { if (requestGeneration == generation) _ui.update { it.copy(error = e.message) } }
+        catch (e: Exception) {
+            AppLog.e("Playback", "advance failed", e)
+            if (requestGeneration == generation) _ui.update { it.copy(error = e.message) }
+        }
         finally { if (requestGeneration == generation) _ui.update { it.copy(busy = false) } }
     }
 
@@ -683,11 +694,14 @@ class PlaybackController(
     }
 
     private fun installTrack(track: Track, position: Double, listened: Double, resumed: Boolean, item: MediaItem = mediaItem(track)) {
+        AppLog.i("Playback", "install track=${track.key} position=${"%.1f".format(position)} resumed=$resumed")
         sessionConnection = settings.snapshot()
         pendingClose.clear()
         failures.newTrack()
         ownsPlayback = false
         syncTicker?.cancel()
+        syncJob?.cancel()
+        syncError = null
         listenedSec = listened.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
         startedReported = resumed
         _ui.update { it.copy(current = track, ended = false, busy = false) }
@@ -703,14 +717,13 @@ class PlaybackController(
         scope.launch {
             try {
                 if (!startGate.allows(startTicket)) return@launch
-                var claimed = saveRemoteState(true, expectedGeneration, playing = true)
-                if (!claimed && generation == expectedGeneration && startGate.allows(startTicket)) {
-                    // Мимолётный обрыв сети при claim: один повтор, иначе запуск
-                    // воспроизведения (в т.ч. из уведомления в фоне) тихо умирает.
-                    delay(2_000)
-                    if (startGate.allows(startTicket)) claimed = saveRemoteState(true, expectedGeneration, playing = true)
-                }
+                // saveRemoteState retries transient claim failures with backoff; without
+                // it a momentary network drop silently kills playback start (including
+                // from the notification/screen-off path).
+                val claimed = saveRemoteState(true, expectedGeneration, playing = true,
+                    canContinue = { startGate.allows(startTicket) })
                 if (claimed && generation == expectedGeneration) {
+                    AppLog.i("Playback", "begin playback gen=$expectedGeneration")
                     ownsPlayback = true
                     if (startGate.allows(startTicket)) {
                         // An error leaves ExoPlayer idle. An explicit Play must prepare it again.
@@ -739,39 +752,68 @@ class PlaybackController(
 
     private fun syncOnce() {
         val expected = generation
-        scope.launch { if (ownsPlayback) saveRemoteState(false, expected) }
+        // Coalesce bursts (pause + seek + buffering): only the latest position is worth sending.
+        syncJob?.cancel()
+        syncJob = scope.launch { if (ownsPlayback) saveRemoteState(false, expected) }
     }
 
-    private suspend fun saveRemoteState(claim: Boolean, expected: Int, playing: Boolean = player.isPlaying): Boolean =
-        syncMutex.withLock {
+    private fun showSyncError(message: String) {
+        syncError = message
+        _ui.update { it.copy(error = message) }
+    }
+
+    private fun clearSyncError() {
+        val message = syncError ?: return
+        syncError = null
+        _ui.update { if (it.error == message) it.copy(error = null) else it }
+    }
+
+    private suspend fun saveRemoteState(
+        claim: Boolean,
+        expected: Int,
+        playing: Boolean = player.isPlaying,
+        canContinue: () -> Boolean = { true },
+    ): Boolean = syncMutex.withLock {
+        val stillWanted = { generation == expected && canContinue() }
+        if (!stillWanted()) return@withLock false
+        val snapshot = _ui.value
+        val current = snapshot.current ?: return@withLock false
+        if (syncUnavailable) return@withLock true
+        val state = PlaybackState(snapshot.sessionId.orEmpty(), current.key,
+            safePlaybackPosition(player.currentPosition / 1000.0, _progress.value.durationSec),
+            listenedSec, playing, settings.clientId)
+        try {
+            val result = PlaybackRetry.run(
+                stillWanted = stillWanted,
+                onRetry = { attempt, waitMs, error ->
+                    AppLog.w("Playback", "sync ${if (claim) "claim" else "state"} retry #$attempt in ${waitMs}ms: ${error.javaClass.simpleName}")
+                },
+            ) { api.savePlaybackState(state, claim) } ?: return@withLock false
             if (generation != expected) return@withLock false
-            val snapshot = _ui.value
-            val current = snapshot.current ?: return@withLock false
-            if (syncUnavailable) return@withLock true
-            val state = PlaybackState(snapshot.sessionId.orEmpty(), current.key,
-                safePlaybackPosition(player.currentPosition / 1000.0, _progress.value.durationSec),
-                listenedSec, playing, settings.clientId)
-            try {
-                val result = api.savePlaybackState(state, claim)
-                if (generation != expected) return@withLock false
-                if (!result.ok) {
-                    ownsPlayback = false
-                    generation++
-                    player.pause()
-                    syncTicker?.cancel()
-                    _ui.update { it.copy(busy = false, error = strings(R.string.playback_controller_4)) }
-                    false
-                } else true
-            } catch (e: CancellationException) { throw e }
-            catch (e: ApiException) {
-                if (generation != expected) false
-                else if (e.code == 404) { syncUnavailable = true; true }
-                else { if (generation == expected) _ui.update { it.copy(error = strings(R.string.playback_controller_5, e.message)) }; false }
-            } catch (_: Exception) {
-                if (generation == expected) _ui.update { it.copy(error = strings(R.string.playback_controller_6)) }
+            if (!result.ok) {
+                ownsPlayback = false
+                generation++
+                player.pause()
+                syncTicker?.cancel()
+                _ui.update { it.copy(busy = false, error = strings(R.string.playback_controller_4)) }
+                false
+            } else {
+                clearSyncError()
+                true
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: ApiException) {
+            if (generation != expected || !canContinue()) false
+            else if (e.code == 404) { syncUnavailable = true; true }
+            else {
+                if (generation == expected) showSyncError(strings(R.string.playback_controller_5, e.message))
                 false
             }
+        } catch (_: Exception) {
+            if (generation == expected && canContinue()) showSyncError(strings(R.string.playback_controller_6))
+            false
         }
+    }
 
     /** Restore once while idle; no autoplay, claim, or duplicate listening event. */
     fun restoreIfIdle(refreshPaused: Boolean = false) {
@@ -781,6 +823,7 @@ class PlaybackController(
     }
 
     fun stop(connection: ServerConnection = sessionConnection) {
+        AppLog.i("Playback", "stop")
         pendingClose.clear()
         failures.reset()
         startGate.pause()
@@ -807,6 +850,8 @@ class PlaybackController(
         prefetchJob?.cancel()
         ownsPlayback = false
         syncTicker?.cancel()
+        syncJob?.cancel()
+        syncError = null
         syncUnavailable = false
         player.stop()
         player.repeatMode = Player.REPEAT_MODE_OFF
@@ -816,6 +861,7 @@ class PlaybackController(
     }
 
     private fun startPlaybackService() {
+        AppLog.i("Service", "start foreground playback service")
         ContextCompat.startForegroundService(context, Intent(context, PlaybackService::class.java))
     }
 }

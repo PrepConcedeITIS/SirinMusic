@@ -43,12 +43,17 @@ class AudioCache(context: Context) {
         withContext(Dispatchers.IO) {
             if (limit <= 0) return@withContext
             if (cache.cacheSpace <= limit) return@withContext
-            val oldestFirst = cache.keys
-                .map { key -> Triple(key, cache.getCachedSpans(key).sumOf { it.length }, cache.getCachedSpans(key).minOf { it.lastTouchTimestamp }) }
-                .sortedBy { (_, _, touch) -> touch }
+            // Playback can create/remove spans concurrently, so a key from the snapshot may
+            // already have no spans by the time we inspect it. Skip such keys instead of
+            // calling minOf() on an empty collection.
+            val oldestFirst = cache.keys.mapNotNull { key ->
+                val spans = runCatching { cache.getCachedSpans(key).toList() }.getOrNull().orEmpty()
+                if (spans.isEmpty()) null
+                else Triple(key, spans.sumOf { it.length }, spans.minOf { it.lastTouchTimestamp })
+            }.sortedBy { (_, _, touch) -> touch }
             for ((key, _, _) in oldestFirst) {
                 if (cache.cacheSpace <= limit) break
-                cache.removeResource(key)
+                runCatching { cache.removeResource(key) }
             }
         }
     }

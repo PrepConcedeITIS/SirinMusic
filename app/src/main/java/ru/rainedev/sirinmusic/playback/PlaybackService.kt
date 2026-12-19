@@ -19,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import ru.rainedev.sirinmusic.AppLog
 import ru.rainedev.sirinmusic.SirinApp
 import ru.rainedev.sirinmusic.MainActivity
 import ru.rainedev.sirinmusic.PendingPlayerNavigation
@@ -37,6 +38,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        AppLog.i("Service", "PlaybackService created")
         val app = application as SirinApp
 
         val bitmaps = CoilBitmapLoader(this, serviceScope)
@@ -105,12 +107,14 @@ class PlaybackService : MediaSessionService() {
         // Свайп задачи не должен убивать музыку: сервис остаётся живым, пока есть
         // сессия с треками — в том числе на паузе, чтобы уведомление позволяло продолжить.
         val player = session?.player
+        AppLog.i("Service", "task removed items=${player?.mediaItemCount ?: 0}")
         if (player == null || player.mediaItemCount == 0) {
             stopSelf()
         }
     }
 
     override fun onDestroy() {
+        AppLog.i("Service", "PlaybackService destroyed")
         serviceScope.cancel()
         session?.run { release() }
         session = null

@@ -16,7 +16,8 @@ enum class SettingsPage(private val titleRes: Int, private val summaryRes: Int, 
     APPEARANCE(R.string.settings_navigation_1, R.string.settings_navigation_2, Icons.Rounded.Palette),
     APP(R.string.settings_navigation_9, R.string.settings_navigation_10, Icons.Rounded.Tune),
     STORAGE(R.string.settings_activity_10, R.string.settings_navigation_3, Icons.Rounded.Storage),
-    CONNECTION(R.string.settings_activity_17, R.string.settings_navigation_4, Icons.Rounded.Dns);
+    CONNECTION(R.string.settings_activity_17, R.string.settings_navigation_4, Icons.Rounded.Dns),
+    LOGS(R.string.settings_navigation_11, R.string.settings_navigation_12, Icons.Rounded.BugReport);
     val title: String get() = strings(titleRes)
     val summary: String get() = strings(summaryRes)
 }
