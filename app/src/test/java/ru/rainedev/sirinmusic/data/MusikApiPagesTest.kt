@@ -77,6 +77,13 @@ class MusikApiPagesTest : ru.rainedev.sirinmusic.LocalizedTest() {
             assertEquals("Album", albums.albums.single().album)
             val bq = fx.queries["/api/albums"].orEmpty()
             assertTrue(bq, bq.contains("artist=Artist") && bq.contains("seed=5") && bq.contains("sort=random"))
+            assertFalse(bq, bq.contains("kind="))
+
+            // Вторая полка карточки артиста («Сборники»): kind=collections.
+            val collections = withTimeout(5_000) { fx.api.albumsPage(artist = "Artist", kind = "collections", limit = 200) }
+            assertEquals(7, collections.total)
+            val cq = fx.queries["/api/albums"].orEmpty()
+            assertTrue(cq, cq.contains("artist=Artist") && cq.contains("kind=collections") && !cq.contains("seed="))
         } finally { fx.stop() }
     }
 

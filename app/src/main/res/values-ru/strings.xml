@@ -601,6 +601,7 @@
     <string name="entity_screen_play_next">Следующим</string>
     <string name="entity_screen_queue_end">В конец</string>
     <string name="entity_screen_albums">Альбомы</string>
+    <string name="entity_screen_collections">Сборники</string>
     <string name="entity_screen_various">Разные исполнители</string>
     <string name="entity_screen_no_album_tracks">В альбоме нет треков в библиотеке</string>
     <string name="entity_screen_no_artist_tracks">У артиста нет треков в библиотеке</string>
@@ -622,6 +623,7 @@
     <string name="sort_most_tracks">у кого больше песен</string>
     <string name="sort_by_track_count">по числу песен</string>
     <plurals name="album_count"><item quantity="one">%1$d альбом</item><item quantity="few">%1$d альбома</item><item quantity="many">%1$d альбомов</item><item quantity="other">%1$d альбома</item></plurals>
+    <plurals name="collection_count"><item quantity="one">%1$d сборник</item><item quantity="few">%1$d сборника</item><item quantity="many">%1$d сборников</item><item quantity="other">%1$d сборника</item></plurals>
     <string name="sort_random">случайные</string>
     <string name="library_screen_count">Показано %1$d из %2$d</string>
     <string name="track_target_album">Альбом: %1$s</string>

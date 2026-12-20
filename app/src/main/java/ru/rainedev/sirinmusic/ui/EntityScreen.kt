@@ -2,6 +2,7 @@ package ru.rainedev.sirinmusic.ui
 
 import ru.rainedev.sirinmusic.R
 import ru.rainedev.sirinmusic.albumCount
+import ru.rainedev.sirinmusic.collectionCount
 import ru.rainedev.sirinmusic.strings
 import ru.rainedev.sirinmusic.trackCount
 import androidx.compose.foundation.layout.Arrangement
@@ -142,6 +143,30 @@ internal fun LazyListScope.EntityTrackList(
     }
 }
 
+/** Полка альбомов карточки артиста («Альбомы» / «Сборники»): клик по карточке открывает страницу альбома, как на вебе. */
+private fun LazyListScope.ArtistAlbumShelf(
+    albums: List<AlbumRow>,
+    artworkUrl: (String?, Int) -> String?,
+    onOpenAlbum: (String, String) -> Unit,
+) {
+    item {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(albums, key = { "${it.artist}:${it.album}" }) { album ->
+                Surface(onClick = { onOpenAlbum(album.artist, album.album) },
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.width(140.dp)) {
+                    Column(Modifier.padding(8.dp)) {
+                        Artwork(artworkUrl(album.artwork ?: album.coverTrackId?.let { "/api/artwork/$it" }, 256), 124.dp)
+                        Text(album.album, style = MaterialTheme.typography.titleSmall, maxLines = 2)
+                        Text(trackCount(album.tracks), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun ArtistScreen(
     artist: String,
@@ -163,24 +188,30 @@ fun ArtistScreen(
     contentPadding: PaddingValues,
     onEnqueue: ((Track, String) -> Unit)? = null,
 ) {
-    // Серверные страницы, как на вебе: /api/library?artist= и /api/albums?artist=.
+    // Серверные страницы, как на вебе: /api/library?artist= и /api/albums?artist=
+    // (две полки: альбомы артиста и «Сборники» — kind=collections).
     var tracks by remember(artist, api) { mutableStateOf<List<Track>?>(null) }
     var albums by remember(artist, api) { mutableStateOf<List<AlbumRow>?>(null) }
+    var collections by remember(artist, api) { mutableStateOf<List<AlbumRow>?>(null) }
     var longPressTrack by remember { mutableStateOf<Track?>(null) }
     LaunchedEffect(artist, api) {
         tracks = null
         albums = null
+        collections = null
         tracks = runCatching { api.libraryPage(artist = artist, limit = 2000).tracks }.getOrDefault(emptyList())
         albums = runCatching { api.albumsPage(artist = artist, limit = 200).albums }.getOrDefault(emptyList())
+        collections = runCatching { api.albumsPage(artist = artist, kind = "collections", limit = 200).albums }.getOrDefault(emptyList())
     }
     val trackList = tracks.orEmpty()
     val albumList = albums.orEmpty()
+    val collectionList = collections.orEmpty()
     val favoriteIds = remember(state.favorites) { state.favorites.map { it.key }.toSet() }
     val photo = state.artistPhotos[artistPhotoKey(artist)]
     val cover = photo ?: albumList.firstNotNullOfOrNull { it.artwork } ?: trackList.firstOrNull { it.ready }?.artworkPath
     val meta = buildString {
         append(trackCount(trackList.size))
         if (albumList.isNotEmpty()) append(" · ").append(albumCount(albumList.size))
+        if (collectionList.isNotEmpty()) append(" · ").append(collectionCount(collectionList.size))
     }
     if (tracks == null) {
         LinearProgressIndicator(Modifier.fillMaxWidth().padding(contentPadding))
@@ -210,23 +241,11 @@ fun ArtistScreen(
         }
         if (albumList.isNotEmpty()) {
             item { SectionTitle(strings(R.string.entity_screen_albums)) }
-            item {
-                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(albumList, key = { "${it.artist}:${it.album}" }) { album ->
-                        // Как полки на вебе: клик по карточке открывает страницу альбома.
-                        Surface(onClick = { onOpenAlbum(album.artist, album.album) },
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.width(140.dp)) {
-                            Column(Modifier.padding(8.dp)) {
-                                Artwork(artworkUrl(album.artwork ?: album.coverTrackId?.let { "/api/artwork/$it" }, 256), 124.dp)
-                                Text(album.album, style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                                Text(trackCount(album.tracks), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
+            ArtistAlbumShelf(albumList, artworkUrl, onOpenAlbum)
+        }
+        if (collectionList.isNotEmpty()) {
+            item { SectionTitle(strings(R.string.entity_screen_collections)) }
+            ArtistAlbumShelf(collectionList, artworkUrl, onOpenAlbum)
         }
         EntityTrackList(trackList, strings(R.string.entity_screen_no_artist_tracks), favoriteIds, state.busy,
             ratings, ratingPending, hasSession, artworkUrl, onTrack, onFavoriteTrack, onRate, onAddTrack,

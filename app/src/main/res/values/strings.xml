@@ -602,6 +602,7 @@
     <string name="entity_screen_play_next">Play next</string>
     <string name="entity_screen_queue_end">To the end</string>
     <string name="entity_screen_albums">Albums</string>
+    <string name="entity_screen_collections">Collections</string>
     <string name="entity_screen_various">Various artists</string>
     <string name="entity_screen_no_album_tracks">This album has no tracks in the library</string>
     <string name="entity_screen_no_artist_tracks">This artist has no tracks in the library</string>
@@ -623,6 +624,7 @@
     <string name="sort_most_tracks">Most tracks</string>
     <string name="sort_by_track_count">By track count</string>
     <plurals name="album_count"><item quantity="one">%1$d album</item><item quantity="other">%1$d albums</item></plurals>
+    <plurals name="collection_count"><item quantity="one">%1$d collection</item><item quantity="other">%1$d collections</item></plurals>
     <string name="sort_random">Random</string>
     <string name="library_screen_count">Showing %1$d of %2$d</string>
     <string name="track_target_album">Album: %1$s</string>

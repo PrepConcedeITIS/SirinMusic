@@ -272,8 +272,15 @@ class MusikApi(private val settings: ConnectionSettings) {
         return get("/api/artists" + if (query.isEmpty()) "" else "?$query")
     }
 
-    suspend fun albumsPage(artist: String? = null, q: String = "", sort: String = "", seed: Long = 0, offset: Int = 0, limit: Int = 100): AlbumsReply {
-        val query = pageQuery(q, sort, seed, offset, limit, listOf("artist" to artist.orEmpty()))
+    /**
+     * Постраничный /api/albums. С artist= сервер отдаёт две полки карточки
+     * артиста: по умолчанию — альбомы артиста (артист — исполнитель альбома:
+     * тег album_artist, иначе основной исполнитель), kind="collections" —
+     * альбомы, где артист присутствует на треках, но альбомом не владеет
+     * («Сборники»).
+     */
+    suspend fun albumsPage(artist: String? = null, q: String = "", sort: String = "", seed: Long = 0, offset: Int = 0, limit: Int = 100, kind: String = ""): AlbumsReply {
+        val query = pageQuery(q, sort, seed, offset, limit, listOf("artist" to artist.orEmpty(), "kind" to kind))
         return get("/api/albums" + if (query.isEmpty()) "" else "?$query")
     }
 
