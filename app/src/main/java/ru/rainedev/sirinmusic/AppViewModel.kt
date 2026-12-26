@@ -15,9 +15,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import ru.rainedev.sirinmusic.data.*
+import ru.rainedev.sirinmusic.downloads.TrackDownloads
+import ru.rainedev.sirinmusic.downloads.toTrack
 import ru.rainedev.sirinmusic.playback.PlaybackController
 
-class AppViewModel(private val settings: Settings, private val api: MusikApi, val playback: PlaybackController) : ViewModel() {
+class AppViewModel(
+    private val settings: Settings,
+    private val api: MusikApi,
+    val playback: PlaybackController,
+    val downloads: TrackDownloads,
+) : ViewModel() {
     private val _state = MutableStateFlow(AppState(loggedIn = settings.isConfigured))
     val state = _state.asStateFlow()
     /** musik://connect link from the system camera; kept here to survive Activity recreation. */
@@ -30,8 +37,11 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
     private val login = LoginController(viewModelScope, MusikLoginRepository(), { settings.clientId }) { draft, health, anonymous ->
         resetContentTasks()
         playback.stop(connection)
+        downloads.cancelAll()
         settings.setConnection(draft.baseUrl, draft.token, authDisabled = anonymous)
         connection = settings.snapshot()
+        // На старте процесса адреса сервера могло не быть — записи загрузок не сверялись.
+        downloads.revalidate()
         _state.value = AppState(loggedIn = true, serverTracks = health.tracks, serverVersion = health.version)
         refreshAll()
     }
@@ -62,6 +72,8 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
     init {
         viewModelScope.launch { favorites.state.collect { snapshot -> _state.update { it.copy(favoritesState = snapshot) } } }
         viewModelScope.launch { profile.state.collect { snapshot -> _state.update { it.copy(profileState = snapshot) } } }
+        viewModelScope.launch { downloads.state.collect { snapshot -> _state.update { it.copy(downloads = snapshot) } } }
+        viewModelScope.launch { downloads.records.collect { records -> _state.update { it.copy(downloadedTracks = records.map { r -> r.toTrack() }) } } }
         viewModelScope.launch {
             login.state.collect { snapshot -> _state.update { it.copy(loginState = snapshot) } }
         }
@@ -118,7 +130,10 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
     fun syncConnection() {
         val current = settings.snapshot()
         if (connection == current) return
-        cancelTasks(); playback.stop(connection); connection = current
+        cancelTasks(); playback.stop(connection); downloads.cancelAll()
+        // Смена адреса сервера обесценивает отметки загрузок: кеш привязан к URL старого сервера.
+        if (connection.baseUrl != current.baseUrl) downloads.onConnectionChanged()
+        connection = current
         _state.value = AppState(loggedIn = settings.isConfigured)
         if (settings.isConfigured) refreshAll()
     }
@@ -130,7 +145,7 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
     fun cancelAccountLogin() = login.cancel()
 
     fun logout(forgetUrl: Boolean = true) {
-        cancelTasks(); playback.stop(connection)
+        cancelTasks(); playback.stop(connection); downloads.cancelAll()
         if (forgetUrl) settings.clear() else settings.token = ""
         connection = settings.snapshot()
         _state.value = AppState()
@@ -249,6 +264,7 @@ class AppViewModel(private val settings: Settings, private val api: MusikApi, va
 
     class Factory(private val app: SirinApp) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(app.settings, app.api, app.playback) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            AppViewModel(app.settings, app.api, app.playback, app.downloads) as T
     }
 }

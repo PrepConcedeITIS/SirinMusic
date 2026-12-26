@@ -209,6 +209,7 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
                 scope.launch {
                     try {
                         app.audioCache.clear()
+                        app.downloads.onCacheCleared()
                         audioBytes = app.audioCache.bytes()
                         snack.showSnackbar(strings(R.string.settings_activity_29))
                     } catch (e: CancellationException) { throw e }
@@ -263,7 +264,7 @@ private fun SettingsScreen(app: SirinApp, appearance: Appearance, onBack: () -> 
                         try {
                             val draft = ServerConnection(url.trim().trimEnd('/'), token.trim(), app.settings.clientId)
                             MusikApi(draft).validateConnection()
-                            app.playback.stop(); app.settings.setConnection(draft.baseUrl, draft.token)
+                            app.playback.stop(); app.downloads.cancelAll(); app.settings.setConnection(draft.baseUrl, draft.token)
                             snack.showSnackbar(strings(R.string.settings_activity_21))
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) { error = e.message ?: strings(R.string.settings_activity_22) }

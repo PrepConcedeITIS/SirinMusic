@@ -294,6 +294,8 @@
     <string name="playback_controller_5">Could not sync the player: %1$s</string>
     <string name="playback_controller_6">No connection to sync the player</string>
     <string name="playback_controller_7">Could not restore the player</string>
+    <string name="playback_controller_9">This track is not available offline</string>
+    <string name="playback_controller_10">No cached tracks left to play offline</string>
     <string name="playback_service_1">Liked</string>
     <string name="playback_service_2">Like</string>
     <string name="color_picker_1">Hue</string>
@@ -331,6 +333,9 @@
     <string name="library_screen_6">No favorites yet</string>
     <string name="library_screen_7">Nothing found</string>
     <string name="library_screen_8">Change your search or refresh the library in Profile.</string>
+    <string name="library_downloaded">Downloaded</string>
+    <string name="library_downloaded_empty">No downloaded tracks yet</string>
+    <string name="library_downloaded_hint">Download tracks from the library or favorites — they will appear here and play offline.</string>
     <string name="library_screen_9">%1$s · %2$s</string>
     <string name="login_screen_1">This QR code only contains a server address — sign in with a password or enter a token.</string>
     <string name="login_screen_2">This is not a musik QR code</string>
@@ -631,4 +636,13 @@
     <string name="track_target_artist">Artist: %1$s</string>
     <string name="track_target_cancel">Cancel</string>
     <string name="queue_remove">Remove from queue</string>
+    <string name="downloads_track">Download</string>
+    <string name="downloads_retry">Retry download</string>
+    <string name="downloads_cancel">Cancel download</string>
+    <string name="downloads_done">Downloaded</string>
+    <string name="downloads_all">Download all</string>
+    <string name="downloads_shuffle">Shuffle</string>
+    <string name="downloads_album">Download album</string>
+    <string name="downloads_playlist">Download playlist</string>
+    <string name="downloads_progress">%1$d of %2$d</string>
 </resources>

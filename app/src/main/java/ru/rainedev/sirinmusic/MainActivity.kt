@@ -32,6 +32,9 @@ import androidx.navigation.compose.*
 import ru.rainedev.sirinmusic.playback.PlayerUi
 import ru.rainedev.sirinmusic.data.ConnectLink
 import ru.rainedev.sirinmusic.data.Track
+import ru.rainedev.sirinmusic.downloads.FAVORITES_BATCH_ID
+import ru.rainedev.sirinmusic.downloads.albumBatchId
+import ru.rainedev.sirinmusic.downloads.playlistBatchId
 import ru.rainedev.sirinmusic.ui.*
 import ru.rainedev.sirinmusic.ui.theme.SirinMusicTheme
 
@@ -147,6 +150,14 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
     val context = androidx.compose.ui.platform.LocalContext.current
     // Прогресс — отдельный поток: тикер 500 мс не пересобирает списки экранов.
     val progress by vm.playback.progress.collectAsStateWithLifecycle()
+    // Ручные загрузки видны только при включённом кешировании музыки.
+    val cacheSettings by app.settings.cache.collectAsStateWithLifecycle()
+    val downloadsEnabled = cacheSettings.cacheMusic
+    val dl = app.downloads
+    val onDownloadTrack: ((Track) -> Unit)? = if (downloadsEnabled) dl::enqueue else null
+    val onCancelDownloadTrack: ((Long) -> Unit)? = if (downloadsEnabled) dl::cancel else null
+    fun downloadFavorites() { dl.enqueueAll(state.favorites, FAVORITES_BATCH_ID) }
+    fun cancelFavoritesDownload() { dl.cancelBatch(FAVORITES_BATCH_ID) }
     val nav = rememberNavController()
     // Постраничная библиотека живёт на уровне контента: переживает переключение вкладок.
     val pager = remember { LibraryPager(app.api) }
@@ -278,7 +289,7 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                 NavHost(modifier = Modifier.widthIn(max = if (route == "profile" || route == "lyrics") 760.dp else 1200.dp).fillMaxSize(), navController = nav, startDestination = "home") {
                     composable("home") {
                         HomeScreen(state.mixes, state.favorites, player.maturity, vm::artworkUrl,
-                            { vm.playback.startRadio() }, { nav.navigate("mix/${encodeRouteSegment(it)}") }, { vm.playback.playFavorite(it) }, padding,
+                            { vm.playback.startRadio() }, { nav.navigate("mix/${encodeRouteSegment(it)}") }, { vm.playback.playFavorite(it, state.favorites) }, padding,
                             onFavorites = { nav.navigate("favorites") }, onShare = vm::shareRadio,
                             onRefreshMixes = vm::refreshServerMixes, refreshingMixes = "mix-refresh" in state.busy, sharing = "shares" in state.busy,
                             recommendations = state.favoriteRecommendations, recommendationsLoading = state.favoriteRecommendationsLoading,
@@ -293,15 +304,25 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playTrack(it) },
                             ::openArtist, ::openAlbum, vm::toggleFavorite,
                             vm::toggleArtistFavorite, vm::toggleAlbumFavorite, vm.playback::rate, { addTrackId = it }, padding,
-                            onFavoriteTrack = vm.playback::playFavorite, onRefresh = { vm.refreshContent() },
-                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                            onFavoriteTrack = { track -> vm.playback.playFavorite(track, state.favorites) }, onRefresh = { vm.refreshContent() },
+                            showDownloaded = true,
+                            onPlayShuffled = { tracks -> vm.playback.playList(tracks, 0, strings(R.string.library_downloaded)) },
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) },
+                            downloads = state.downloads.takeIf { downloadsEnabled },
+                            onDownload = onDownloadTrack, onCancelDownload = onCancelDownloadTrack,
+                            onDownloadFavorites = if (downloadsEnabled) ::downloadFavorites else null,
+                            onCancelFavoritesDownload = if (downloadsEnabled) ::cancelFavoritesDownload else null)
                     }
                     composable("favorites") {
-                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playFavorite(it) },
+                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.playback.playFavorite(it, state.favorites) },
                             ::openArtist, ::openAlbum, vm::toggleFavorite,
                             vm::toggleArtistFavorite, vm::toggleAlbumFavorite, vm.playback::rate, { addTrackId = it }, padding, favoritesOnly = true,
                             onRefresh = { vm.refreshContent() },
-                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) },
+                            downloads = state.downloads.takeIf { downloadsEnabled },
+                            onDownload = onDownloadTrack, onCancelDownload = onCancelDownloadTrack,
+                            onDownloadFavorites = if (downloadsEnabled) ::downloadFavorites else null,
+                            onCancelFavoritesDownload = if (downloadsEnabled) ::cancelFavoritesDownload else null)
                     }
                     // Страницы артиста/альбома: ничего не играет, пока не нажата явная кнопка
                     // или трек (тогда очередь строится из показанного списка).
@@ -310,12 +331,14 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         LaunchedEffect(name) { if (name == null) nav.popBackStack() }
                         if (name != null) {
                             ArtistScreen(name, state, app.api, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl,
-                                { vm.playback.playArtist(name) }, { vm.playback.startRadio(artist = name) },
+                                { list -> vm.playback.playArtist(name, list) }, { vm.playback.startRadio(artist = name) },
                                 { ids -> addBatch = ids.joinToString(",") },
                                 { vm.toggleArtistFavorite(name) }, ::openAlbum,
                                 { list, index -> vm.playback.playList(list, index, name) },
                                 vm::toggleFavorite, vm.playback::rate, { addTrackId = it }, padding,
-                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) },
+                                downloads = state.downloads.takeIf { downloadsEnabled },
+                                onDownload = onDownloadTrack, onCancelDownload = onCancelDownloadTrack)
                         }
                     }
                     composable("album/{artist}/{album}", arguments = listOf(
@@ -326,7 +349,7 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         LaunchedEffect(album) { if (album == null) nav.popBackStack() }
                         if (album != null) {
                             AlbumScreen(artist, album, state, app.api, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl,
-                                { vm.playback.playAlbum(artist, album) }, { vm.playback.startRadio(artist = artist, album = album) },
+                                { list -> vm.playback.playAlbum(artist, album, list) }, { vm.playback.startRadio(artist = artist, album = album) },
                                 { ids -> addBatch = ids.joinToString(",") },
                                 { position -> vm.playback.enqueueAlbum(artist, album, position) { error ->
                                     vm.showMessage(error ?: strings(if (position == "next") R.string.queue_toast_next else R.string.queue_toast_end))
@@ -334,7 +357,11 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                                 { vm.toggleAlbumFavorite(artist, album) }, ::openArtist,
                                 { list, index -> vm.playback.playList(list, index, "$artist — $album") },
                                 vm::toggleFavorite, vm.playback::rate, { addTrackId = it }, padding,
-                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) },
+                                downloads = state.downloads.takeIf { downloadsEnabled },
+                                onDownload = onDownloadTrack, onCancelDownload = onCancelDownloadTrack,
+                                onDownloadAlbum = if (downloadsEnabled) ({ tracks -> dl.enqueueAll(tracks, albumBatchId(artist, album)) }) else null,
+                                onCancelAlbumDownload = if (downloadsEnabled) ({ dl.cancelBatch(albumBatchId(artist, album)) }) else null)
                         }
                     }
                     // Подборка открывается как страница (как альбом), а не запускается сразу.
@@ -343,9 +370,11 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         if (kind.isNotEmpty()) {
                             MixScreen(kind, state, app.api, player.ratings, player.ratingPending,
                                 player.sessionId != null, vm::artworkUrl,
-                                { list, index -> vm.playback.playMix(kind, list.getOrNull(index)?.key?.takeIf { it > 0 }) },
+                                { list, index -> vm.playback.playMix(kind, list.getOrNull(index)) },
                                 vm::toggleFavorite, vm.playback::rate, { addTrackId = it },
-                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) }, padding)
+                                onEnqueue = { track, position -> enqueueTracks(listOf(track), position) }, padding,
+                                downloads = state.downloads.takeIf { downloadsEnabled },
+                                onDownload = onDownloadTrack, onCancelDownload = onCancelDownloadTrack)
                         }
                     }
                     composable("playlists") {
@@ -357,7 +386,11 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         DisposableEffect(id) { onDispose { vm.closePlaylist() } }
                         PlaylistDetailScreen(state, vm::artworkUrl, vm.playback::playPlaylist, vm::openPlaylistEditor, vm::deletePlaylist,
                             vm::removeFromPlaylist, vm::movePlaylistItem, { nav.navigate("pick/$id") }, { vm.openPlaylist(id) }, padding,
-                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) })
+                            onEnqueue = { track, position -> enqueueTracks(listOf(track), position) },
+                            downloads = state.downloads.takeIf { downloadsEnabled },
+                            onDownload = onDownloadTrack, onCancelDownload = onCancelDownloadTrack,
+                            onDownloadPlaylist = if (downloadsEnabled) ({ tracks -> dl.enqueueAll(tracks, playlistBatchId(id)) }) else null,
+                            onCancelPlaylistDownload = if (downloadsEnabled) ({ dl.cancelBatch(playlistBatchId(id)) }) else null)
                         LaunchedEffect(state.playlistState.deletedId) {
                             if (state.playlistState.deletedId == id) {
                                 vm.consumePlaylistDeletion(id)
@@ -367,7 +400,7 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                     }
                     composable("pick/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { stack ->
                         val id = stack.arguments!!.getLong("id")
-                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.addToPlaylist(id, it) },
+                        LibraryScreen(state, pager, player.ratings, player.ratingPending, player.sessionId != null, vm::artworkUrl, { vm.addToPlaylist(id, it.key) },
                             { }, { _, _ -> }, vm::toggleFavorite, vm::toggleArtistFavorite, vm::toggleAlbumFavorite,
                             vm.playback::rate, { vm.addToPlaylist(id, it) }, padding, selectionMode = true,
                             onRefresh = { vm.refreshContent() })

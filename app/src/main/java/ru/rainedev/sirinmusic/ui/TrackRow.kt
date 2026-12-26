@@ -9,6 +9,7 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import ru.rainedev.sirinmusic.data.Track
+import ru.rainedev.sirinmusic.downloads.DownloadsState
 
 @Composable
 fun FavoriteButton(selected: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
@@ -25,7 +26,11 @@ fun TrackRow(track: Track, artworkUrl: (String?, Int) -> String?, favorite: Bool
     onPlay: () -> Unit, onFavorite: () -> Unit, onRate: (String) -> Unit, onAddToPlaylist: () -> Unit,
     onLongPress: (() -> Unit)? = null,
     /** «Следующим»/«В конец очереди» (position); null — пункты меню скрыты. */
-    onEnqueue: ((position: String) -> Unit)? = null) {
+    onEnqueue: ((position: String) -> Unit)? = null,
+    /** Ручная загрузка трека в кеш музыки; onDownload == null — пункт меню скрыт. */
+    downloads: DownloadsState? = null,
+    onDownload: (() -> Unit)? = null,
+    onCancelDownload: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     RowCard(artworkUrl(track.artworkPath, 96), track.title ?: strings(R.string.track_row_3),
         listOfNotNull(track.artist, track.album, if (!track.ready) strings(R.string.track_row_4) else null).joinToString(" · "),
@@ -46,6 +51,10 @@ fun TrackRow(track: Track, artworkUrl: (String?, Int) -> String?, favorite: Bool
                             enabled = track.ready, onClick = { menu = false; onEnqueue("next") })
                         DropdownMenuItem(text = { Text(strings(R.string.queue_menu_end)) },
                             enabled = track.ready, onClick = { menu = false; onEnqueue("end") })
+                    }
+                    if (onDownload != null) {
+                        TrackDownloadMenuItem(downloads?.tracks?.get(track.key), track.ready,
+                            onDownload, onCancelDownload) { menu = false }
                     }
                     DropdownMenuItem(text = { Text(strings(R.string.now_playing_screen_4)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                         onClick = { menu = false; onAddToPlaylist() })

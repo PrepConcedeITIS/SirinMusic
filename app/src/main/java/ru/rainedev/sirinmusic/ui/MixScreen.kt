@@ -33,6 +33,7 @@ import ru.rainedev.sirinmusic.AppState
 import ru.rainedev.sirinmusic.data.MixTracks
 import ru.rainedev.sirinmusic.data.MusikApi
 import ru.rainedev.sirinmusic.data.Track
+import ru.rainedev.sirinmusic.downloads.DownloadsState
 
 /**
  * Страница подборки (микса): открывается тапом по карточке на главной, как
@@ -55,6 +56,10 @@ fun MixScreen(
     onAddTrack: (Long) -> Unit,
     onEnqueue: ((Track, String) -> Unit)?,
     contentPadding: PaddingValues,
+    /** Ручная загрузка треков в кеш музыки; onDownload == null — скрыто. */
+    downloads: DownloadsState? = null,
+    onDownload: ((Track) -> Unit)? = null,
+    onCancelDownload: ((Long) -> Unit)? = null,
 ) {
     var mix by remember(kind, api) { mutableStateOf<MixTracks?>(null) }
     LaunchedEffect(kind, api) {
@@ -94,6 +99,7 @@ fun MixScreen(
         }
         EntityTrackList(trackList, strings(R.string.mix_screen_empty), favoriteIds, state.busy,
             ratings, ratingPending, hasSession, artworkUrl, onPlay, onFavoriteTrack, onRate, onAddTrack,
-            onEnqueue = onEnqueue)
+            onEnqueue = onEnqueue,
+            downloads = downloads, onDownload = onDownload, onCancelDownload = onCancelDownload)
     }
 }

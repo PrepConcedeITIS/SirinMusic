@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,6 +25,8 @@ import ru.rainedev.sirinmusic.data.Track
 import ru.rainedev.sirinmusic.data.artistPhotoKey
 import ru.rainedev.sirinmusic.data.filterLibrary
 import ru.rainedev.sirinmusic.data.trackMatches
+import ru.rainedev.sirinmusic.downloads.DownloadsState
+import ru.rainedev.sirinmusic.downloads.FAVORITES_BATCH_ID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.random.Random
@@ -36,14 +40,25 @@ import kotlin.random.Random
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Long, String>, ratingPending: Set<Long>, hasSession: Boolean, artworkUrl: (String?, Int) -> String?,
-    onTrack: (Long) -> Unit, onArtist: (String) -> Unit, onAlbum: (String, String) -> Unit,
+    onTrack: (Track) -> Unit, onArtist: (String) -> Unit, onAlbum: (String, String) -> Unit,
     onFavorite: (Long) -> Unit, onArtistFavorite: (String) -> Unit, onAlbumFavorite: (String, String) -> Unit,
     onRate: (Long, String) -> Unit, onAddToPlaylist: (Long) -> Unit, contentPadding: PaddingValues,
-    favoritesOnly: Boolean = false, selectionMode: Boolean = false, onFavoriteTrack: (Long) -> Unit = onTrack,
+    favoritesOnly: Boolean = false, selectionMode: Boolean = false, onFavoriteTrack: (Track) -> Unit = onTrack,
     onRefresh: () -> Unit,
     /** «Следующим»/«В конец очереди» для трека; null — пункты меню скрыты. */
-    onEnqueue: ((Track, String) -> Unit)? = null) {
+    onEnqueue: ((Track, String) -> Unit)? = null,
+    /** Ручная загрузка: трек в меню и вся вкладка «Избранное» пакетом; null — скрыто. */
+    downloads: DownloadsState? = null,
+    onDownload: ((Track) -> Unit)? = null,
+    onCancelDownload: ((Long) -> Unit)? = null,
+    onDownloadFavorites: (() -> Unit)? = null,
+    onCancelFavoritesDownload: (() -> Unit)? = null,
+    /** Четвёртый сегмент «Скачанное»: сохранённые записи загрузок, локальный список. */
+    showDownloaded: Boolean = false,
+    /** «В случайном порядке» в «Скачанном»: получает перемешанный показанный список. null — кнопка скрыта. */
+    onPlayShuffled: ((List<Track>) -> Unit)? = null) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val downloadedTab = showDownloaded && tab == 3
     var query by rememberSaveable { mutableStateOf("") }
     var favoritesFilter by rememberSaveable { mutableStateOf(favoritesOnly) }
     var sortKey by rememberSaveable { mutableStateOf("") }
@@ -61,13 +76,14 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
             "random" to strings(R.string.sort_random))
         2 -> listOf("album" to strings(R.string.sort_by_album), "artist" to strings(R.string.sort_by_artist),
             "tracks" to strings(R.string.sort_by_track_count), "random" to strings(R.string.sort_random))
+        3 -> emptyList()
         else -> listOf("artist" to strings(R.string.sort_by_artist), "title" to strings(R.string.sort_by_title),
             "album" to strings(R.string.sort_by_album), "plays" to strings(R.string.sort_by_plays),
             "stale" to strings(R.string.sort_by_stale), "never" to strings(R.string.sort_by_never),
             "random" to strings(R.string.sort_random))
     }
     val activeSort = sortOptions.firstOrNull { it.first == sortKey }?.first ?: sortOptions.firstOrNull()?.first.orEmpty()
-    val useServer = !favoritesFilter
+    val useServer = !favoritesFilter && !downloadedTab
     // Поиск на сервере с задержкой, как в веб-версии; в случайном режиме поиск выключен.
     val debouncedQuery by produceState(initialValue = query.trim(), query) {
         delay(200)
@@ -91,8 +107,10 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
 
     val favoriteIds = remember(state.favorites) { state.favorites.map { it.key }.toSet() }
     val needle = query.trim()
-    // Избранное — локальная фильтрация уже загруженного полного списка.
-    val shownTracks = if (favoritesFilter) {
+    // Избранное и скачанное — локальная фильтрация уже загруженных списков.
+    val shownTracks = if (downloadedTab) {
+        remember(state.downloadedTracks, needle) { filterLibrary(state.downloadedTracks, needle, ::trackMatches) }
+    } else if (favoritesFilter) {
         remember(state.favorites, needle) { filterLibrary(state.favorites, needle, ::trackMatches) }
     } else page.tracks
     val shownArtists = if (favoritesFilter) {
@@ -117,7 +135,7 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             // .mood-chip с веба: контурная акцентная пилюля, активная — залитая акцентом.
-            if (!favoritesOnly) FilterChip(selected = favoritesFilter, onClick = { favoritesFilter = !favoritesFilter },
+            if (!favoritesOnly && !downloadedTab) FilterChip(selected = favoritesFilter, onClick = { favoritesFilter = !favoritesFilter },
                 colors = FilterChipDefaults.filterChipColors(
                     labelColor = MaterialTheme.colorScheme.primary,
                     selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
@@ -125,6 +143,26 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
                     selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
                 ),
                 label = { Text(strings(R.string.main_activity_8)) })
+            // Пакетная загрузка избранного: на экране «Избранное» и при фильтре по избранному.
+            if (tab == 0 && favoritesFilter && onDownloadFavorites != null) {
+                if (!favoritesOnly) Spacer(Modifier.width(8.dp))
+                DownloadBatchButton(
+                    batch = downloads?.batches?.get(FAVORITES_BATCH_ID),
+                    active = downloads?.active,
+                    idleLabel = strings(R.string.downloads_all),
+                    enabled = state.favorites.any { it.ready && it.key > 0 },
+                    onStart = onDownloadFavorites,
+                    onCancel = { onCancelFavoritesDownload?.invoke() },
+                )
+            }
+            // «Скачанное»: показанный список перемешивается локально — фиксированная
+            // очередь в случайном порядке; офлайн играет из кеша.
+            if (downloadedTab && onPlayShuffled != null && shownTracks.isNotEmpty()) {
+                OutlinedButton(onClick = { onPlayShuffled(shownTracks.shuffled()) }) {
+                    Icon(Icons.Rounded.Shuffle, null)
+                    Text(strings(R.string.downloads_shuffle))
+                }
+            }
             if (sortOptions.isNotEmpty()) {
                 Spacer(Modifier.weight(1f))
                 Box {
@@ -151,7 +189,8 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
         // .seg с веба: сегмент-переключатель вместо табов.
         SegmentedToggle(
             options = if (selectionMode) listOf(strings(R.string.library_screen_3)) else listOf(
-                strings(R.string.library_screen_3), strings(R.string.library_screen_4), strings(R.string.library_screen_5)),
+                strings(R.string.library_screen_3), strings(R.string.library_screen_4), strings(R.string.library_screen_5)) +
+                if (showDownloaded) listOf(strings(R.string.library_downloaded)) else emptyList(),
             selected = tab, onSelect = { tab = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
@@ -163,11 +202,14 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
         if (useServer && page.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(360.dp), modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding())) {
-            val empty = when (tab) { 0 -> shownTracks.isEmpty(); 1 -> shownArtists.isEmpty(); else -> shownAlbums.isEmpty() }
+            val empty = when (tab) { 0, 3 -> shownTracks.isEmpty(); 1 -> shownArtists.isEmpty(); else -> shownAlbums.isEmpty() }
             if (empty && !(useServer && page.loading)) item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(if (favoritesFilter) strings(R.string.library_screen_6) else strings(R.string.library_screen_7), strings(R.string.library_screen_8))
+                EmptyState(
+                    if (downloadedTab) strings(R.string.library_downloaded_empty)
+                    else if (favoritesFilter) strings(R.string.library_screen_6) else strings(R.string.library_screen_7),
+                    if (downloadedTab) strings(R.string.library_downloaded_hint) else strings(R.string.library_screen_8))
             }
-            if (!favoritesFilter && page.error != null && empty) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (!favoritesFilter && !downloadedTab && page.error != null && empty) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.padding(16.dp)) {
                     Text(page.error.orEmpty(), color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium)
@@ -175,13 +217,16 @@ internal fun LibraryScreen(state: AppState, pager: LibraryPager, ratings: Map<Lo
                 }
             }
             when (tab) {
-                0 -> items(shownTracks, key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { t ->
+                0, 3 -> items(shownTracks, key = { it.key }, span = { GridItemSpan(maxLineSpan) }) { t ->
                     TrackRow(t, artworkUrl, t.key in favoriteIds, ratings[t.key], "favorite:${t.key}" in state.busy,
                         hasSession && t.key !in ratingPending,
-                        { if (favoritesFilter && !selectionMode) onFavoriteTrack(t.key) else onTrack(t.key) },
+                        { if (favoritesFilter && !selectionMode && !downloadedTab) onFavoriteTrack(t) else onTrack(t) },
                         { onFavorite(t.key) }, { onRate(t.key, it) }, { onAddToPlaylist(t.key) },
                         onLongPress = if (selectionMode) null else { { longPressTrack = t } },
-                        onEnqueue = onEnqueue?.let { handler -> { position -> handler(t, position) } })
+                        onEnqueue = onEnqueue?.let { handler -> { position -> handler(t, position) } },
+                        downloads = downloads,
+                        onDownload = onDownload?.let { handler -> { handler(t) } },
+                        onCancelDownload = onCancelDownload?.let { handler -> { handler(t.key) } })
                 }
                 1 -> items(shownArtists, key = { it.artist }) { a ->
                     val cover = artworkUrl(a.artwork ?: a.coverTrackId?.let { "/api/artwork/$it" }, 96)

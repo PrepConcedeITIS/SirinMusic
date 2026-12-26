@@ -29,6 +29,12 @@ class SirinApp : Application(), SingletonImageLoader.Factory {
     val api: MusikApi by lazy { MusikApi(settings) }
     val playback: PlaybackController by lazy { PlaybackController(this, api, settings) }
 
+    /** Ручные загрузки музыки в кеш: живут на уровне приложения, экраны только читают состояние. */
+    val downloads: ru.rainedev.sirinmusic.downloads.TrackDownloads by lazy {
+        ru.rainedev.sirinmusic.downloads.TrackDownloads(api, audioCache, settings,
+            ru.rainedev.sirinmusic.downloads.DownloadRecordStore(this))
+    }
+
     /**
      * Coil сам заголовки не подставит, а /api/artwork закрыт авторизацией —
      * поэтому отдаём ему наш OkHttp с тем же интерсептором, иначе все обложки 401.

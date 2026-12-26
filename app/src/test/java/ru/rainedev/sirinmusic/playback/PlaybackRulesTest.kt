@@ -1,8 +1,10 @@
 package ru.rainedev.sirinmusic.playback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import ru.rainedev.sirinmusic.data.EventReply
+import ru.rainedev.sirinmusic.data.RadioAnchor
 import ru.rainedev.sirinmusic.data.Track
 
 class PlaybackRulesTest {
@@ -62,5 +64,24 @@ class PlaybackRulesTest {
         assertEquals(AdvanceAction.KEEP_CURRENT, advanceAction(EventReply(next = current), false, current))
         // With no impression IDs a normal same-track playlist entry may be a new occurrence.
         assertEquals(AdvanceAction.PLAY_NEXT, advanceAction(EventReply(next = Track(id = 42)), true, Track(id = 42)))
+    }
+
+    @Test fun localFixedQueueUiReplacesQueueAndClearsServerContext() {
+        val stale = PlayerUi(
+            current = Track(id = 99), sessionId = "s1", queue = listOf(Track(id = 1)), fixed = false,
+            ratings = mapOf(1L to "like"), ratingPending = setOf(1L), contextIds = listOf("c1"),
+            anchor = RadioAnchor(kind = "track", trackId = 99),
+        )
+        val tracks = listOf(Track(id = 10), Track(id = 20))
+        val local = localFixedQueueUi(stale, tracks)
+        assertEquals(tracks, local.queue)
+        assertEquals(true, local.fixed)
+        assertEquals(false, local.ended)
+        assertEquals(emptyMap<Long, String>(), local.ratings)
+        assertEquals(emptySet<Long>(), local.ratingPending)
+        assertEquals(emptyList<String>(), local.contextIds)
+        assertNull(local.anchor)
+        // the session id is kept so offline actions can be replayed to the server
+        assertEquals("s1", local.sessionId)
     }
 }

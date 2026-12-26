@@ -1,9 +1,11 @@
 package ru.rainedev.sirinmusic.playback
 
+import kotlinx.serialization.Serializable
 import ru.rainedev.sirinmusic.data.Track
 import java.util.UUID
 
 /** A retry reuses the complete close event, including its verdict and timing. */
+@Serializable
 data class PlaybackCloseEvent(
     val id: String,
     val type: String,

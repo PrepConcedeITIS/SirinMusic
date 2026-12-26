@@ -26,6 +26,8 @@ import ru.rainedev.sirinmusic.AppState
 import ru.rainedev.sirinmusic.data.Playlist
 import ru.rainedev.sirinmusic.data.Track
 import ru.rainedev.sirinmusic.data.MusikApi
+import ru.rainedev.sirinmusic.downloads.DownloadsState
+import ru.rainedev.sirinmusic.downloads.playlistBatchId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -52,11 +54,17 @@ fun PlaylistsScreen(state: AppState, artworkUrl: (String?, Int) -> String?, onOp
 }
 
 @Composable
-fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?, onPlay: (Long, Int) -> Unit,
+fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?, onPlay: (Playlist, Int) -> Unit,
     onEdit: (Playlist) -> Unit, onDelete: (Long) -> Unit, onRemove: (Long, String) -> Unit,
     onMove: (Playlist, Int, Int) -> Unit, onAdd: () -> Unit, onRetry: () -> Unit, contentPadding: PaddingValues,
     /** «Следующим»/«В конец очереди» для трека; null — пункты меню скрыты. */
-    onEnqueue: ((Track, String) -> Unit)? = null) {
+    onEnqueue: ((Track, String) -> Unit)? = null,
+    /** Ручная загрузка: трек в меню, плейлист пакетом; onDownloadPlaylist == null — скрыто. */
+    downloads: DownloadsState? = null,
+    onDownload: ((Track) -> Unit)? = null,
+    onCancelDownload: ((Long) -> Unit)? = null,
+    onDownloadPlaylist: ((List<Track>) -> Unit)? = null,
+    onCancelPlaylistDownload: (() -> Unit)? = null) {
     var deleting by rememberSaveable { mutableStateOf(false) }
     val p = state.playlist
     val busy = "playlist-mutation" in state.busy
@@ -76,12 +84,24 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
                     if (p.description.isNotBlank()) Text(p.description, Modifier.padding(top = 8.dp))
                     Text(trackCount(p.trackCount), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-                        Button(onClick = { onPlay(p.id, 0) }, enabled = p.tracks.any { it.trackId > 0 && !it.unresolved }) {
+                        Button(onClick = { onPlay(p, 0) }, enabled = p.tracks.any { it.trackId > 0 && !it.unresolved }) {
                             Icon(Icons.Rounded.PlayArrow, null); Text(strings(R.string.playlists_screen_11))
                         }
                         if (p.editable) IconButton(onClick = onAdd, enabled = !busy) { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, strings(R.string.main_activity_9)) }
                         if (p.type != "generated") IconButton(onClick = { onEdit(p) }, enabled = !busy) { Icon(Icons.Rounded.Edit, strings(R.string.playlists_screen_12)) }
                         IconButton(onClick = { deleting = true }, enabled = !busy) { Icon(Icons.Rounded.DeleteOutline, strings(R.string.playlists_screen_13)) }
+                    }
+                    if (onDownloadPlaylist != null) {
+                        Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            DownloadBatchButton(
+                                batch = downloads?.batches?.get(playlistBatchId(p.id)),
+                                active = downloads?.active,
+                                idleLabel = strings(R.string.downloads_playlist),
+                                enabled = p.tracks.any { it.trackId > 0 && !it.unresolved },
+                                onStart = { onDownloadPlaylist(p.tracks.map { it.asTrack() }) },
+                                onCancel = { onCancelPlaylistDownload?.invoke() },
+                            )
+                        }
                     }
                 }
                 }
@@ -92,7 +112,7 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
                 val t = item.asTrack()
                 RowCard(if (t.ready) artworkUrl(t.artworkPath, 96) else null, t.title ?: strings(R.string.playlists_screen_16),
                     listOfNotNull(t.artist, if (!t.ready) strings(R.string.playlists_screen_17) else null).joinToString(" · "),
-                    trailing = if (p.editable || onEnqueue != null) ({
+                    trailing = if (p.editable || onEnqueue != null || onDownload != null) ({
                         IconButton(onClick = { menu = true }, enabled = !busy) { Icon(Icons.Rounded.MoreVert, strings(R.string.playlists_screen_18)) }
                         DropdownMenu(menu, onDismissRequest = { menu = false }) {
                             // Треки плейлиста можно поставить в очередь текущей сессии —
@@ -103,6 +123,12 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
                                 DropdownMenuItem(text = { Text(strings(R.string.queue_menu_end)) }, enabled = t.ready,
                                     onClick = { menu = false; onEnqueue(t, "end") })
                             }
+                            if (onDownload != null) {
+                                TrackDownloadMenuItem(downloads?.tracks?.get(t.key), t.ready,
+                                    onDownload = { onDownload(t) },
+                                    onCancelDownload = { onCancelDownload?.invoke(t.key) },
+                                    onDismiss = { menu = false })
+                            }
                             if (p.editable) {
                                 DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_19)) }, enabled = index > 0, onClick = { menu = false; onMove(p, index, -1) })
                                 DropdownMenuItem(text = { Text(strings(R.string.playlists_screen_20)) }, enabled = index < p.tracks.lastIndex, onClick = { menu = false; onMove(p, index, 1) })
@@ -111,7 +137,7 @@ fun PlaylistDetailScreen(state: AppState, artworkUrl: (String?, Int) -> String?,
                         }
                     }) else null,
                     // Server indexes only resolved tracks. Imported unresolved rows cannot shift playback.
-                    onClick = { if (t.ready) onPlay(p.id, p.tracks.take(index).count { it.trackId > 0 }) })
+                    onClick = { if (t.ready) onPlay(p, p.tracks.take(index).count { it.trackId > 0 }) })
             }
         }
     }

@@ -293,6 +293,8 @@
     <string name="playback_controller_5">Не удалось синхронизировать плеер: %1$s</string>
     <string name="playback_controller_6">Нет связи для синхронизации плеера</string>
     <string name="playback_controller_7">Не удалось восстановить плеер</string>
+    <string name="playback_controller_9">Этот трек недоступен без сети</string>
+    <string name="playback_controller_10">В кэше не осталось треков для воспроизведения без сети</string>
     <string name="playback_service_1">Нравится — отмечено</string>
     <string name="playback_service_2">Нравится</string>
     <string name="color_picker_1">Оттенок</string>
@@ -330,6 +332,9 @@
     <string name="library_screen_6">В избранном пока пусто</string>
     <string name="library_screen_7">Ничего не найдено</string>
     <string name="library_screen_8">Измени поиск или обнови библиотеку в профиле.</string>
+    <string name="library_downloaded">Скачанное</string>
+    <string name="library_downloaded_empty">Пока нет скачанных треков</string>
+    <string name="library_downloaded_hint">Скачайте треки в библиотеке или избранном — они появятся здесь и будут играть без сети.</string>
     <string name="library_screen_9">%1$s · %2$s</string>
     <string name="login_screen_1">В QR-коде только адрес сервера — войди по паролю или введи токен.</string>
     <string name="login_screen_2">Это не QR-код musik</string>
@@ -630,4 +635,13 @@
     <string name="track_target_artist">Артист: %1$s</string>
     <string name="track_target_cancel">Отмена</string>
     <string name="queue_remove">Убрать из очереди</string>
+    <string name="downloads_track">Скачать</string>
+    <string name="downloads_retry">Повторить загрузку</string>
+    <string name="downloads_cancel">Отменить загрузку</string>
+    <string name="downloads_done">Скачано</string>
+    <string name="downloads_all">Скачать всё</string>
+    <string name="downloads_shuffle">В случайном порядке</string>
+    <string name="downloads_album">Скачать альбом</string>
+    <string name="downloads_playlist">Скачать плейлист</string>
+    <string name="downloads_progress">%1$d из %2$d</string>
 </resources>

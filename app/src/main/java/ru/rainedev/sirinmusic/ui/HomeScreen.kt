@@ -56,7 +56,7 @@ fun HomeScreen(
     artworkUrl: (String?, Int) -> String?,
     onRadio: () -> Unit,
     onMix: (String) -> Unit,
-    onTrack: (Long) -> Unit,
+    onTrack: (Track) -> Unit,
     contentPadding: PaddingValues,
     onFavorites: () -> Unit,
     onShare: () -> Unit, onRefreshMixes: () -> Unit, refreshingMixes: Boolean, sharing: Boolean,
@@ -64,7 +64,7 @@ fun HomeScreen(
     recommendationsLoading: Boolean,
     recommendationsError: String?,
     onRefreshRecommendations: () -> Unit,
-    onRecommendationTrack: (Long) -> Unit,
+    onRecommendationTrack: (Track) -> Unit,
     onRecommendationArtist: (String) -> Unit,
     onRecommendationAlbum: (String, String) -> Unit,
     refreshing: Boolean,
@@ -149,7 +149,7 @@ fun HomeScreen(
                             items(result.tracks.filter { it.key > 0 && it.ready }.distinctBy { it.key }.take(12), key = { it.key }) { track ->
                                 Box(Modifier.width(280.dp)) {
                                     RowCard(artworkUrl(track.artworkPath, 96), track.title ?: "—", track.artist,
-                                        onClick = { onRecommendationTrack(track.key) },
+                                        onClick = { onRecommendationTrack(track) },
                                         trailing = onEnqueue?.let { fn -> { QueueMenuButton { position -> fn(track, position) } } })
                                 }
                             }
@@ -193,7 +193,7 @@ fun HomeScreen(
                     artworkUrl = artworkUrl(track.artworkPath, 96),
                     title = track.title ?: "—",
                     subtitle = track.artist,
-                    onClick = { onTrack(track.key) },
+                    onClick = { onTrack(track) },
                     trailing = onEnqueue?.let { fn -> { QueueMenuButton { position -> fn(track, position) } } },
                 )
             }

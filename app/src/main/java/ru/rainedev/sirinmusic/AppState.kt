@@ -1,6 +1,7 @@
 package ru.rainedev.sirinmusic
 
 import ru.rainedev.sirinmusic.data.*
+import ru.rainedev.sirinmusic.downloads.DownloadsState
 
 // Ratings are session feedback; hearts are persistent server favorites.
 data class AppState(
@@ -13,6 +14,8 @@ data class AppState(
     val artistPhotos: Map<String, String> = emptyMap(),
     val favoritesState: FavoritesState = FavoritesState(),
     val profileState: ProfileState = ProfileState(),
+    val downloads: DownloadsState = DownloadsState(),
+    val downloadedTracks: List<Track> = emptyList(),
 
     val libraryLoading: Boolean = false,
     val playlistState: PlaylistState = PlaylistState(),

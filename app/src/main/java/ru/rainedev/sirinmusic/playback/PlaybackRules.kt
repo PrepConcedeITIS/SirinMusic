@@ -32,6 +32,17 @@ fun fixedResumeIndex(ui: PlayerUi, trackId: Long): Int? =
         ui.queue.indexOfFirst { it.key == trackId }.takeIf { it >= 0 }
     else null
 
+/**
+ * Состояние плеера для фиксированного списка, запущенного локально без сервера
+ * (оффлайн-запас): очередь заменяется локальной, чужие оценки, контексты и
+ * якорь радио сбрасываются. Идентификатор сессии сохраняется — по нему
+ * оффлайн-действия досылаются серверу при возврате сети.
+ */
+fun localFixedQueueUi(ui: PlayerUi, tracks: List<Track>): PlayerUi = ui.copy(
+    queue = tracks, fixed = true, ended = false, ratings = emptyMap(),
+    ratingPending = emptySet(), contextIds = emptyList(), anchor = null,
+)
+
 fun advanceAction(reply: EventReply, wasFixed: Boolean, current: Track? = null): AdvanceAction = when {
     // Older servers omit ignored but still identify the same played impression.
     !reply.ended && current != null && reply.next != null && !current.impressionId.isNullOrBlank() &&

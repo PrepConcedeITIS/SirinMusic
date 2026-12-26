@@ -45,6 +45,8 @@ import ru.rainedev.sirinmusic.data.AlbumRow
 import ru.rainedev.sirinmusic.data.MusikApi
 import ru.rainedev.sirinmusic.data.Track
 import ru.rainedev.sirinmusic.data.artistPhotoKey
+import ru.rainedev.sirinmusic.downloads.DownloadsState
+import ru.rainedev.sirinmusic.downloads.albumBatchId
 
 /**
  * Страницы артиста и альбома — поведение веб-версии: тап по плитке ОТКРЫВАЕТ
@@ -127,6 +129,10 @@ internal fun LazyListScope.EntityTrackList(
     onLongPress: ((Track) -> Unit)? = null,
     /** «Следующим»/«В конец очереди» для трека; null — пункты меню скрыты. */
     onEnqueue: ((Track, String) -> Unit)? = null,
+    /** Ручная загрузка трека в кеш музыки; onDownload == null — пункт меню скрыт. */
+    downloads: DownloadsState? = null,
+    onDownload: ((Track) -> Unit)? = null,
+    onCancelDownload: ((Long) -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) {
         item {
@@ -139,7 +145,10 @@ internal fun LazyListScope.EntityTrackList(
             ratingEnabled && t.key !in ratingPending,
             { onTrack(tracks, index) }, { onFavorite(t.key) }, { onRate(t.key, it) }, { onAddTrack(t.key) },
             onLongPress = onLongPress?.let { handler -> { handler(t) } },
-            onEnqueue = onEnqueue?.let { handler -> { position -> handler(t, position) } })
+            onEnqueue = onEnqueue?.let { handler -> { position -> handler(t, position) } },
+            downloads = downloads,
+            onDownload = onDownload?.let { handler -> { handler(t) } },
+            onCancelDownload = onCancelDownload?.let { handler -> { handler(t.key) } })
     }
 }
 
@@ -176,7 +185,7 @@ fun ArtistScreen(
     ratingPending: Set<Long>,
     hasSession: Boolean,
     artworkUrl: (String?, Int) -> String?,
-    onPlayAll: () -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onRadio: () -> Unit,
     onAddToPlaylist: (List<Long>) -> Unit,
     onFavorite: () -> Unit,
@@ -187,6 +196,10 @@ fun ArtistScreen(
     onAddTrack: (Long) -> Unit,
     contentPadding: PaddingValues,
     onEnqueue: ((Track, String) -> Unit)? = null,
+    /** Ручная загрузка треков в кеш музыки; onDownload == null — скрыто. */
+    downloads: DownloadsState? = null,
+    onDownload: ((Track) -> Unit)? = null,
+    onCancelDownload: ((Long) -> Unit)? = null,
 ) {
     // Серверные страницы, как на вебе: /api/library?artist= и /api/albums?artist=
     // (две полки: альбомы артиста и «Сборники» — kind=collections).
@@ -228,7 +241,7 @@ fun ArtistScreen(
                 favoriteBusy = "artist:$artist" in state.busy,
                 onFavorite = onFavorite,
             ) {
-                FilledTonalButton(onClick = onPlayAll, enabled = trackList.any { it.ready }) {
+                FilledTonalButton(onClick = { onPlayAll(trackList) }, enabled = trackList.any { it.ready }) {
                     Icon(Icons.Rounded.PlayArrow, null); Text(strings(R.string.entity_screen_listen_all))
                 }
                 OutlinedButton(onClick = onRadio) {
@@ -249,7 +262,8 @@ fun ArtistScreen(
         }
         EntityTrackList(trackList, strings(R.string.entity_screen_no_artist_tracks), favoriteIds, state.busy,
             ratings, ratingPending, hasSession, artworkUrl, onTrack, onFavoriteTrack, onRate, onAddTrack,
-            onLongPress = { longPressTrack = it }, onEnqueue = onEnqueue)
+            onLongPress = { longPressTrack = it }, onEnqueue = onEnqueue,
+            downloads = downloads, onDownload = onDownload, onCancelDownload = onCancelDownload)
     }
     longPressTrack?.let { t ->
         TrackTargetDialog(track = t, allowAlbum = true, allowArtists = false,
@@ -269,7 +283,7 @@ fun AlbumScreen(
     ratingPending: Set<Long>,
     hasSession: Boolean,
     artworkUrl: (String?, Int) -> String?,
-    onPlayAll: () -> Unit,
+    onPlayAll: (List<Track>) -> Unit,
     onRadio: () -> Unit,
     onAddToPlaylist: (List<Long>) -> Unit,
     onQueue: (String) -> Unit,
@@ -281,6 +295,12 @@ fun AlbumScreen(
     onAddTrack: (Long) -> Unit,
     contentPadding: PaddingValues,
     onEnqueue: ((Track, String) -> Unit)? = null,
+    /** Ручная загрузка: трек в меню, альбом пакетом; onDownloadAlbum == null — скрыто. */
+    downloads: DownloadsState? = null,
+    onDownload: ((Track) -> Unit)? = null,
+    onCancelDownload: ((Long) -> Unit)? = null,
+    onDownloadAlbum: ((List<Track>) -> Unit)? = null,
+    onCancelAlbumDownload: (() -> Unit)? = null,
 ) {
     // Серверный трек-лист альбома — тот же /api/library?artist=&album+, что у веб-страницы.
     var tracks by remember(albumArtist, albumName, api) { mutableStateOf<List<Track>?>(null) }
@@ -308,7 +328,7 @@ fun AlbumScreen(
                 favoriteBusy = "album:$albumArtist/$albumName" in state.busy,
                 onFavorite = onFavorite,
             ) {
-                FilledTonalButton(onClick = onPlayAll, enabled = trackList.any { it.ready }) {
+                FilledTonalButton(onClick = { onPlayAll(trackList) }, enabled = trackList.any { it.ready }) {
                     Icon(Icons.Rounded.PlayArrow, null); Text(strings(R.string.entity_screen_listen_all))
                 }
                 OutlinedButton(onClick = onRadio) {
@@ -320,11 +340,22 @@ fun AlbumScreen(
                 // «Следующим»/«В конец» — как data-album-q на веб-странице альбома.
                 OutlinedButton(onClick = { onQueue("next") }, enabled = hasSession) { Text(strings(R.string.entity_screen_play_next)) }
                 OutlinedButton(onClick = { onQueue("end") }, enabled = hasSession) { Text(strings(R.string.entity_screen_queue_end)) }
+                if (onDownloadAlbum != null) {
+                    DownloadBatchButton(
+                        batch = downloads?.batches?.get(albumBatchId(albumArtist, albumName)),
+                        active = downloads?.active,
+                        idleLabel = strings(R.string.downloads_album),
+                        enabled = trackList.any { it.ready && it.key > 0 },
+                        onStart = { onDownloadAlbum(trackList) },
+                        onCancel = { onCancelAlbumDownload?.invoke() },
+                    )
+                }
             }
         }
         EntityTrackList(trackList, strings(R.string.entity_screen_no_album_tracks), favoriteIds, state.busy,
             ratings, ratingPending, hasSession, artworkUrl, onTrack, onFavoriteTrack, onRate, onAddTrack,
-            onLongPress = { longPressTrack = it }, onEnqueue = onEnqueue)
+            onLongPress = { longPressTrack = it }, onEnqueue = onEnqueue,
+            downloads = downloads, onDownload = onDownload, onCancelDownload = onCancelDownload)
     }
     longPressTrack?.let { t ->
         TrackTargetDialog(track = t, allowAlbum = false, allowArtists = true,
