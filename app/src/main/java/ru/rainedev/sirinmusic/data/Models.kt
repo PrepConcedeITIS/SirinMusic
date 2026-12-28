@@ -252,6 +252,33 @@ data class Lyrics(
     @SerialName("finish_rate") val finishRate: Double? = null,
     @SerialName("early_skip_rate") val skipRate: Double? = null,
 )
+/** Событие из /api/history. ts — всегда UTC RFC3339 с суффиксом Z. */
+@Serializable
+data class HistoryEvent(
+    val id: Long = 0,
+    val ts: String = "",
+    @SerialName("track_id") val trackId: Long = 0,
+    val title: String = "",
+    val artist: String = "",
+    val album: String = "",
+    /** track_start|track_end|skip|like|dislike (плеер) либо start|finish|skip|like|dislike (legacy CLI). */
+    val action: String = "",
+    val source: String? = null,
+    val reason: String? = null,
+    @SerialName("position_sec") val positionSec: Double? = null,
+    @SerialName("duration_sec") val durationSec: Double? = null,
+    @SerialName("listened_sec") val listenedSec: Double? = null,
+)
+
+/** GET /api/history?from=…&to=…&limit=…: from включительно, to-exclusive, newest-first. */
+@Serializable
+data class HistoryReply(
+    val from: String = "",
+    val to: String = "",
+    val truncated: Boolean = false,
+    val events: List<HistoryEvent> = emptyList(),
+)
+
 @Serializable data class Recommendations(
     @SerialName("last_policy") val lastPolicy: LastPolicy? = null,
 )

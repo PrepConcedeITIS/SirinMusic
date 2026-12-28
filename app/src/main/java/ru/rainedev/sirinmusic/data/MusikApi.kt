@@ -364,6 +364,10 @@ class MusikApi(private val settings: ConnectionSettings) {
 
     suspend fun profile(): Profile = get("/api/profile")
     suspend fun weeklyMetrics(): WeeklyMetrics = get("/api/metrics/weekly")
+
+    /** История прослушивания: from/to — RFC3339 UTC (включительно/исключительно), события newest-first. */
+    suspend fun history(from: String, to: String, limit: Int = 5000): HistoryReply =
+        get("/api/history?from=${segment(from)}&to=${segment(to)}&limit=$limit")
     suspend fun recommendations(): Recommendations = get("/api/metrics/recommendations")
     suspend fun saveExplore(lo: Double, hi: Double) {
         require(lo.isFinite() && hi.isFinite() && lo in 0.0..1.0 && hi in lo..1.0) { strings(R.string.musik_api_11) }

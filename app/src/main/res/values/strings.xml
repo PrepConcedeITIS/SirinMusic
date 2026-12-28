@@ -645,4 +645,18 @@
     <string name="downloads_album">Download album</string>
     <string name="downloads_playlist">Download playlist</string>
     <string name="downloads_progress">%1$d of %2$d</string>
+    <string name="history_title">History</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_prev_week">Previous week</string>
+    <string name="history_next_week">Next week</string>
+    <string name="history_pick_date">Pick a date</string>
+    <string name="history_empty_day">Nothing played</string>
+    <plurals name="history_play_count"><item quantity="one">%1$d play</item><item quantity="other">%1$d plays</item></plurals>
+    <string name="history_minutes">min</string>
+    <string name="history_truncated">Only the most recent events of the week are shown</string>
+    <string name="history_retry">Retry</string>
+    <string name="history_load_error">Failed to load history</string>
+    <string name="history_badge_like">Liked</string>
+    <string name="history_badge_skip">Skipped</string>
 </resources>

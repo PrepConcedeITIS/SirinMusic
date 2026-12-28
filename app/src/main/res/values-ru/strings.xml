@@ -644,4 +644,18 @@
     <string name="downloads_album">Скачать альбом</string>
     <string name="downloads_playlist">Скачать плейлист</string>
     <string name="downloads_progress">%1$d из %2$d</string>
+    <string name="history_title">История</string>
+    <string name="history_today">Сегодня</string>
+    <string name="history_yesterday">Вчера</string>
+    <string name="history_prev_week">Предыдущая неделя</string>
+    <string name="history_next_week">Следующая неделя</string>
+    <string name="history_pick_date">Выбрать дату</string>
+    <string name="history_empty_day">Нет прослушиваний</string>
+    <plurals name="history_play_count"><item quantity="one">%1$d прослушивание</item><item quantity="few">%1$d прослушивания</item><item quantity="many">%1$d прослушиваний</item><item quantity="other">%1$d прослушивания</item></plurals>
+    <string name="history_minutes">мин</string>
+    <string name="history_truncated">Показаны только последние события недели</string>
+    <string name="history_retry">Повторить</string>
+    <string name="history_load_error">Не удалось загрузить историю</string>
+    <string name="history_badge_like">Понравился</string>
+    <string name="history_badge_skip">Пропустил</string>
 </resources>

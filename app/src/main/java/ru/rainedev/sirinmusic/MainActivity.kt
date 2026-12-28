@@ -173,10 +173,11 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
     val destinations = listOf(Destination("home", strings(R.string.main_activity_2), Icons.Rounded.Home),
         Destination("library", strings(R.string.main_activity_3), Icons.Rounded.LibraryMusic),
         Destination("playlists", strings(R.string.main_activity_4), Icons.AutoMirrored.Rounded.QueueMusic),
+        Destination("history", strings(R.string.history_title), Icons.Rounded.History),
         Destination("profile", strings(R.string.main_activity_5), Icons.Rounded.Person))
-    // Всё, что не четыре основных экрана, — detail: свой топбар с «назад», но нижняя
+    // Всё, что не пять основных экранов, — detail: свой топбар с «назад», но нижняя
     // навигация и мини-плеер остаются — у detail-экранов нет особого интерфейса.
-    val isDetail = route !in setOf("home", "library", "playlists", "profile")
+    val isDetail = route !in setOf("home", "library", "playlists", "history", "profile")
     // Нижняя навигация и мини-плеер видны везде, кроме полного плеера ("now" сам является плеером).
     val showBottomChrome = route != "now"
     // На detail-экранах подсветка остаётся у главного экрана, с которого пришли.
@@ -263,7 +264,7 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                         Icon(Icons.Rounded.Settings, strings(R.string.main_activity_11))
                     }
                     })
-                    if (route in setOf("home", "library", "playlists", "profile")) {
+                    if (route in setOf("home", "library", "playlists", "history", "profile")) {
                         SnowfallBackground(Modifier.matchParentSize(), flakeCount = 18)
                     }
                 } },
@@ -286,7 +287,7 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                     }
                 }) { padding ->
                 Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.TopCenter) {
-                NavHost(modifier = Modifier.widthIn(max = if (route == "profile" || route == "lyrics") 760.dp else 1200.dp).fillMaxSize(), navController = nav, startDestination = "home") {
+                NavHost(modifier = Modifier.widthIn(max = if (route == "profile" || route == "lyrics" || route == "history") 760.dp else 1200.dp).fillMaxSize(), navController = nav, startDestination = "home") {
                     composable("home") {
                         HomeScreen(state.mixes, state.favorites, player.maturity, vm::artworkUrl,
                             { vm.playback.startRadio() }, { nav.navigate("mix/${encodeRouteSegment(it)}") }, { vm.playback.playFavorite(it, state.favorites) }, padding,
@@ -379,6 +380,9 @@ private fun ConnectedContent(app: SirinApp, vm: AppViewModel, state: AppState, p
                     }
                     composable("playlists") {
                         PlaylistsScreen(state, vm::artworkUrl, { nav.navigate("playlist/$it") }, { vm.openPlaylistEditor() }, vm::loadPlaylists, padding)
+                    }
+                    composable("history") {
+                        HistoryScreen(app.api, padding, onPlayTrack = { vm.playback.playTrack(it) })
                     }
                     composable("playlist/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) { backStack ->
                         val id = backStack.arguments!!.getLong("id")

@@ -23,6 +23,7 @@ internal fun trackCount(count: Int): String = quantities(R.plurals.track_count, 
 internal fun albumCount(count: Int): String = quantities(R.plurals.album_count, count, count)
 internal fun collectionCount(count: Int): String = quantities(R.plurals.collection_count, count, count)
 internal fun dayCount(count: Int): String = quantities(R.plurals.day_count, count, count)
+internal fun historyPlayCount(count: Int): String = quantities(R.plurals.history_play_count, count, count)
 internal fun quantities(@androidx.annotation.PluralsRes id: Int, count: Int, vararg args: Any?): String =
     checkNotNull(TextResources.quantityResolver) { "Application quantity resources are not initialized" }(id, count, args)
 internal fun appLocale(): java.util.Locale = TextResources.locale()
