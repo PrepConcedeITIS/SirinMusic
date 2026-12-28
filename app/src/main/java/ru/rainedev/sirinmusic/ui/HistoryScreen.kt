@@ -10,18 +10,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -29,7 +25,6 @@ import ru.rainedev.sirinmusic.data.HistoryEvent
 import ru.rainedev.sirinmusic.data.HistoryReply
 import ru.rainedev.sirinmusic.data.MusikApi
 import ru.rainedev.sirinmusic.data.Track
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -39,82 +34,106 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.roundToInt
 
 /**
- * Экран «История»: неделя (ПН–ВС) в локальном часовом поясе устройства, 7 секций
- * по дням. Данные — GET /api/history; UTC-метки ts приводятся к TZ устройства,
- * группировка по дням тоже локальная.
+ * Экран «История»: 8 табов — сегодня и шесть дней до него, плюс таб произвольной
+ * даты (системный выбор даты). Данные — GET /api/history; UTC-метки ts приводятся
+ * к TZ устройства, группировка по дням тоже локальная.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(api: MusikApi, contentPadding: PaddingValues, onPlayTrack: (Track) -> Unit) {
     val context = LocalContext.current
-    // Понедельник отображаемой недели (epochDay) — LocalDate сам по себе не saveable.
-    var weekStart by rememberSaveable { mutableIntStateOf(LocalDate.now().with(DayOfWeek.MONDAY).toEpochDay().toInt()) }
+    // Активный таб: 0 = сегодня … 6 = шесть дней назад; customDay != null — активен таб даты.
+    var activeOffset by rememberSaveable { mutableIntStateOf(0) }
+    var customDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var windowReply by remember { mutableStateOf<HistoryReply?>(null) }
+    var customReply by remember { mutableStateOf<HistoryReply?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
     var retry by rememberSaveable { mutableIntStateOf(0) }
-    var reply by remember(weekStart, api) { mutableStateOf<HistoryReply?>(null) }
-    var loading by remember(weekStart, api) { mutableStateOf(true) }
-    var error by remember(weekStart, api) { mutableStateOf<String?>(null) }
-    var scrollTarget by rememberSaveable { mutableIntStateOf(-1) }
-    val listState = rememberLazyListState()
 
-    LaunchedEffect(api, weekStart, retry) {
-        loading = true; error = null; reply = null
+    val today = remember { LocalDate.now() }
+    val windowStart = today.minusDays(6)
+
+    // Скользящее окно: сегодня и шесть дней до него.
+    LaunchedEffect(api, retry) {
+        loading = true; error = null; windowReply = null
         try {
-            val monday = LocalDate.ofEpochDay(weekStart.toLong())
             val zone = ZoneId.systemDefault()
-            // Границы недели — локальный понедельник и следующий понедельник; сервер ждёт UTC RFC3339.
-            val from = monday.atStartOfDay(zone).toInstant().toString()
-            val to = monday.plusDays(7).atStartOfDay(zone).toInstant().toString()
-            reply = api.history(from, to)
+            val from = windowStart.atStartOfDay(zone).toInstant().toString()
+            val to = today.plusDays(1).atStartOfDay(zone).toInstant().toString()
+            windowReply = api.history(from, to)
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { error = e.message ?: strings(R.string.history_load_error) }
         finally { loading = false }
     }
-    // Прокрутка к дню после выбора даты (или «Сегодня») — только когда данные загрузились.
-    LaunchedEffect(scrollTarget, reply, error) {
-        if (scrollTarget >= 0 && reply != null && error == null) {
-            listState.scrollToItem(scrollTarget)
-            scrollTarget = -1
-        }
+    // Произвольная дата вне окна: отдельный запрос одного дня.
+    LaunchedEffect(api, retry, customDay) {
+        val key = customDay ?: return@LaunchedEffect
+        loading = true; error = null; customReply = null
+        try {
+            val date = LocalDate.parse(key)
+            val zone = ZoneId.systemDefault()
+            val from = date.atStartOfDay(zone).toInstant().toString()
+            val to = date.plusDays(1).atStartOfDay(zone).toInstant().toString()
+            customReply = api.history(from, to)
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: strings(R.string.history_load_error) }
+        finally { loading = false }
     }
 
-    val monday = remember(weekStart) { LocalDate.ofEpochDay(weekStart.toLong()) }
-    val days = remember(reply, monday) { buildDayHistories(reply?.events.orEmpty(), monday) }
     val locale = appLocale()
-    val today = remember { LocalDate.now() }
-    val dayFormatter = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM", locale) }
-    val dayFormatterWithYear = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM yyyy", locale) }
+    val tabFormatter = remember(locale) { DateTimeFormatter.ofPattern("EEE, d MMM", locale) }
+    val headerFormatter = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM", locale) }
+    val headerFormatterYear = remember(locale) { DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale) }
+    val tabDateFormatter = remember(locale) { DateTimeFormatter.ofPattern("d MMMM", locale) }
+    val tabDateFormatterYear = remember(locale) { DateTimeFormatter.ofPattern("d MMMM yyyy", locale) }
     val timeFormatter = remember(locale) { DateTimeFormatter.ofPattern("HH:mm", locale) }
-    val weekHeader = remember(monday, locale) { formatWeekHeader(monday, locale) }
 
-    fun goToDate(date: LocalDate) {
-        val newMonday = date.with(DayOfWeek.MONDAY)
-        weekStart = newMonday.toEpochDay().toInt()
-        scrollTarget = ChronoUnit.DAYS.between(newMonday, date).toInt()
+    fun openDatePicker() {
+        val initial = customDay?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: today
+        DatePickerDialog(context, { _, year, month, day ->
+            val picked = LocalDate.of(year, month + 1, day)
+            if (!picked.isAfter(today) && !picked.isBefore(windowStart)) {
+                // Внутри скользящего окна — переключаемся на соответствующий таб дня.
+                customDay = null
+                activeOffset = ChronoUnit.DAYS.between(picked, today).toInt()
+            } else {
+                customDay = picked.toString()
+            }
+        }, initial.year, initial.monthValue, initial.dayOfMonth).show()
     }
+
+    val reply = if (customDay != null) customReply else windowReply
+    val day = customDay?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        ?: today.minusDays(activeOffset.toLong())
+    val dayHistory = remember(reply, day) { buildDayHistory(reply?.events.orEmpty(), day) }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        PrimaryScrollableTabRow(
+            selectedTabIndex = if (customDay != null) 7 else activeOffset,
+            edgePadding = 8.dp,
+            containerColor = MaterialTheme.colorScheme.background,
         ) {
-            IconButton(onClick = { weekStart -= 7 }) {
-                Icon(Icons.Rounded.ChevronLeft, strings(R.string.history_prev_week))
+            repeat(7) { offset ->
+                val label = when (offset) {
+                    0 -> strings(R.string.history_today)
+                    1 -> strings(R.string.history_yesterday)
+                    else -> tabFormatter.format(today.minusDays(offset.toLong()))
+                }
+                Tab(selected = customDay == null && activeOffset == offset,
+                    onClick = { customDay = null; activeOffset = offset }) {
+                    Text(label, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
+                }
             }
-            Text(weekHeader, style = MaterialTheme.typography.titleMedium, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-                modifier = Modifier.weight(1f))
-            IconButton(onClick = { weekStart += 7 }) {
-                Icon(Icons.Rounded.ChevronRight, strings(R.string.history_next_week))
+            Tab(selected = customDay != null, onClick = ::openDatePicker) {
+                val label = customDay?.let { key ->
+                    runCatching { LocalDate.parse(key) }.getOrNull()?.let { d ->
+                        if (d.year == today.year) tabDateFormatter.format(d) else tabDateFormatterYear.format(d)
+                    }
+                }
+                Text(label ?: strings(R.string.history_date_tab),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
             }
-            IconButton(onClick = {
-                val now = LocalDate.now()
-                // Platform-dialog проще и стабильнее experimental M3 DatePicker.
-                DatePickerDialog(context, { _, year, month, day ->
-                    goToDate(LocalDate.of(year, month + 1, day))
-                }, now.year, now.monthValue, now.dayOfMonth).show()
-            }) {
-                Icon(Icons.Rounded.CalendarMonth, strings(R.string.history_pick_date))
-            }
-            TextButton(onClick = { goToDate(LocalDate.now()) }) { Text(strings(R.string.history_today)) }
         }
         if (reply?.truncated == true) {
             Text(strings(R.string.history_truncated), style = MaterialTheme.typography.bodySmall,
@@ -130,62 +149,63 @@ fun HistoryScreen(api: MusikApi, contentPadding: PaddingValues, onPlayTrack: (Tr
         if (loading && reply == null && error == null) {
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
         }
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
-            items(7) { index ->
-                DaySection(days[index], today, dayFormatter, dayFormatterWithYear, timeFormatter, onPlayTrack)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DaySection(
-    day: DayHistory,
-    today: LocalDate,
-    dayFormatter: DateTimeFormatter,
-    dayFormatterWithYear: DateTimeFormatter,
-    timeFormatter: DateTimeFormatter,
-    onPlayTrack: (Track) -> Unit,
-) {
-    val title = when (day.date) {
-        today -> strings(R.string.history_today)
-        today.minusDays(1) -> strings(R.string.history_yesterday)
-        else -> (if (day.date.year == today.year) dayFormatter else dayFormatterWithYear).format(day.date)
-    }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
-            if (day.plays > 0 || day.minutes > 0) {
-                Spacer(Modifier.width(8.dp))
-                Text(day.stats(), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (day.listens.isEmpty()) {
-            // Будущие дни остаются пустыми; прошедшие без событий — приглушённая метка.
-            if (!day.date.isAfter(today)) {
-                Text(strings(R.string.history_empty_day), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-            }
-        } else {
-            day.listens.forEach { listen ->
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPlayTrack(listen.asTrack()) }.padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(listen.time.format(timeFormatter), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(52.dp))
-                    Text(listen.label(), style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    if (listen.liked) {
-                        Icon(Icons.Rounded.Favorite, strings(R.string.history_badge_like),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp).padding(start = 4.dp))
+        LazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
+            item {
+                // Заголовок дня: полная дата, метка «Сегодня/Вчера» и статистика.
+                val chip = when (day) {
+                    today -> strings(R.string.history_today)
+                    today.minusDays(1) -> strings(R.string.history_yesterday)
+                    else -> null
+                }
+                val title = if (day.year == today.year) headerFormatter.format(day) else headerFormatterYear.format(day)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
+                        if (chip != null) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+                                Text(chip, style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                            }
+                        }
                     }
-                    if (listen.skipped) {
-                        Icon(Icons.Rounded.SkipNext, strings(R.string.history_badge_skip),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp).padding(start = 4.dp))
+                    if (dayHistory.plays > 0 || dayHistory.minutes > 0) {
+                        Text(dayHistory.stats(), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            // Пустой экран — только когда ответ уже пришёл: во время загрузки
+            // кастомного дня показываем прогресс, при ошибке — сообщение с «Повторить».
+            if (dayHistory.listens.isEmpty() && reply != null) {
+                item {
+                    Text(strings(R.string.history_empty_day), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                }
+            } else {
+                items(dayHistory.listens.size) { index ->
+                    val listen = dayHistory.listens[index]
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onPlayTrack(listen.asTrack()) }
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(listen.time.format(timeFormatter), style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(52.dp))
+                        Text(listen.label(), style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        if (listen.liked) {
+                            Icon(Icons.Rounded.Favorite, strings(R.string.history_badge_like),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp).padding(start = 4.dp))
+                        }
+                        if (listen.skipped) {
+                            Icon(Icons.Rounded.SkipNext, strings(R.string.history_badge_skip),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp).padding(start = 4.dp))
+                        }
                     }
                 }
             }
@@ -240,61 +260,44 @@ private class DayHistory(
 }
 
 /**
- * События newest-first → 7 секций ПН–ВС. ts (UTC) переводится в локальную дату;
- * прослушивания = {track_start, start} — по строке на каждое воспроизведение,
- * минуты = сумма listened_sec из {track_end, finish, skip}. Бейджи like/skip
- * собираются за весь день и навешиваются на все строки трека этого дня.
+ * События одного дня → строки по возрастанию времени. ts (UTC) переводится в
+ * локальную дату; прослушивания = {track_start, start} — по строке на каждое
+ * воспроизведение, минуты = сумма listened_sec из {track_end, finish, skip}.
+ * Бейджи like/skip собираются за весь день и навешиваются на все строки трека.
  */
-private fun buildDayHistories(events: List<HistoryEvent>, monday: LocalDate): List<DayHistory> {
+private fun buildDayHistory(events: List<HistoryEvent>, date: LocalDate): DayHistory {
     val zone = ZoneId.systemDefault()
-    val likedByDay = Array(7) { mutableSetOf<Long>() }
-    val skippedByDay = Array(7) { mutableSetOf<Long>() }
-    val plays = IntArray(7)
-    val listenedSec = DoubleArray(7)
-    // Строки строятся после полного прохода: бейдж зависит от like/skip всего дня,
-    // а порядок событий с сервера newest-first не гарантирует, что like придёт раньше.
-    val rawByDay = Array(7) { mutableListOf<Pair<LocalTime, HistoryEvent>>() }
+    val liked = mutableSetOf<Long>()
+    val skipped = mutableSetOf<Long>()
+    val raw = mutableListOf<Pair<LocalTime, HistoryEvent>>()
+    var plays = 0
+    var listenedSec = 0.0
     for (event in events) {
         val zoned = runCatching { Instant.parse(event.ts).atZone(zone) }.getOrNull() ?: continue
-        val index = ChronoUnit.DAYS.between(monday, zoned.toLocalDate()).toInt()
-        if (index !in 0..6) continue
+        if (zoned.toLocalDate() != date) continue
         when (event.action) {
             "track_start", "start" -> {
-                plays[index]++
-                rawByDay[index] += zoned.toLocalTime() to event
+                plays++
+                raw += zoned.toLocalTime() to event
             }
-            "track_end", "finish" -> listenedSec[index] += event.listenedSec ?: 0.0
+            "track_end", "finish" -> listenedSec += event.listenedSec ?: 0.0
             "skip" -> {
-                listenedSec[index] += event.listenedSec ?: 0.0
-                skippedByDay[index] += event.trackId
+                listenedSec += event.listenedSec ?: 0.0
+                skipped += event.trackId
             }
-            "like" -> likedByDay[index] += event.trackId
+            "like" -> liked += event.trackId
         }
     }
-    return (0..6).map { index ->
-        val listens = rawByDay[index].map { (time, event) ->
-            HistoryListen(
-                time = time,
-                trackId = event.trackId,
-                artist = event.artist,
-                title = event.title,
-                duration = event.durationSec,
-                liked = event.trackId in likedByDay[index],
-                skipped = event.trackId in skippedByDay[index],
-            )
-        }.sortedBy { it.time }
-        DayHistory(monday.plusDays(index.toLong()), listens, plays[index], (listenedSec[index] / 60.0).roundToInt())
-    }
-}
-
-/** «22–28 дек 2026» (один месяц) или «28 дек – 3 янв 2027» (сквозь границу). */
-private fun formatWeekHeader(monday: LocalDate, locale: java.util.Locale): String {
-    val sunday = monday.plusDays(6)
-    return if (monday.month == sunday.month && monday.year == sunday.year) {
-        val sameMonth = DateTimeFormatter.ofPattern("MMM yyyy", locale)
-        "${monday.dayOfMonth}–${sunday.dayOfMonth} ${sameMonth.format(sunday)}"
-    } else {
-        val dayMonth = DateTimeFormatter.ofPattern("d MMM", locale)
-        "${dayMonth.format(monday)} – ${dayMonth.format(sunday)} ${sunday.year}"
-    }
+    val listens = raw.map { (time, event) ->
+        HistoryListen(
+            time = time,
+            trackId = event.trackId,
+            artist = event.artist,
+            title = event.title,
+            duration = event.durationSec,
+            liked = event.trackId in liked,
+            skipped = event.trackId in skipped,
+        )
+    }.sortedBy { it.time }
+    return DayHistory(date, listens, plays, (listenedSec / 60.0).roundToInt())
 }
